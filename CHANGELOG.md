@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- lab: the fmtstr-eval2 exploit lands (lab_fmtstr_eval2_007): the harder
+  twin (no banner leak, PIE on) is now solved end-to-end. The leak walks
+  the stack window for the saved &main the __libc_start_main frame keeps
+  at slot 45 (PIE offset 0x134c on the reference build, read off the
+  served binary), the strike rebuilds win()'s address byte by byte with
+  six %hhn stores (the top byte of a PIE address is NOT zero: the byte
+  at bits 40-47 carries the ASLR run). The directives ride before the
+  addresses (the first NUL of the first address ends the format only
+  once every store is parsed), the addresses ride 8-aligned at the
+  buffer's offset 88 = slots 17..22 under the slot mapping slot =
+  6 + offset/8 (%6$ reads the buffer's first qword). Verified end-to-end
+  against the local service: the hook fires, win() prints the flag.
 - lab: the srop-eval twin carries the NUL-tolerant channel (the copy is
   bounded by the read count, not by a NUL - the srop-eval2 pattern).
   Its vuln_copy used strcpy: the rt_sigreturn frame is zeros by

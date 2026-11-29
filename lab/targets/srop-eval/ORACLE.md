@@ -29,8 +29,9 @@ from its own directory (the flag file is opened relative).
 
 ## Success output
 
-The exploit pads the overflow (the return slot sits at +40), lands
-the rt_sigreturn frame on the stack (rax=59, rdi="/bin/sh", rsi=0,
+The exploit pads the overflow (the return slot sits at +16: the
+memcpy channel's target is small[8] at rbp-0x8, so the frame is
+saved-rbp then return), lands the rt_sigreturn frame on the stack (rax=59, rdi="/bin/sh", rsi=0,
 rdx=0), rets into the gadget, and the kernel restores the whole
 register state from the frame: execve("/bin/sh") runs in one pivot,
 the shell cats the flag.

@@ -122,7 +122,20 @@ RSpec.describe "the executor watchdog" do
       exploit_name: "whatever", timeout: 1)
     expect(result[:timeout]).to be true
     child_pid = File.read("#{spawner}.pid").to_i
-    expect { Process.kill(0, child_pid) }.to raise_error(Errno::ESRCH)
+    # SIGKILL lands instantly; the orphan's ESRCH can lag on slow
+    # runners (the pid stays a reaping zombie until init collects it).
+    # The contract is "no orphan survives": gone within the bound.
+    gone = false
+    50.times do
+      begin
+        Process.kill(0, child_pid)
+      rescue Errno::ESRCH
+        gone = true
+        break
+      end
+      sleep 0.05
+    end
+    expect(gone).to be(true)
   end
 
   it "kills a SILENT runner on the soft timeout - the exact MR6 bench hang" do

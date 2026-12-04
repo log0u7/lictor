@@ -82,10 +82,18 @@ for entry in "127.0.0.1:9999 ret2func" "127.0.0.1:9998 ret2plt" \
 		echo "[build] $T does not build from these facts, next rank"
 	done
 
-	echo "[run] the closed loop (the executor discovers the exploit in the repos):"
-	echo "[run] the oracle = the target's own flag: success means THIS target's flag"
+	echo "[run] the closed loop: the built payload is handed off (the default)."
+	echo "[run] ronin is opt-in: add --executor ronin --ronin-exploit NAME to run"
+	echo "[run] a NAMED exploit from your external repo (never auto-picked)."
 	FLAG_REGEX=$(sed 's/[][\\.^$*+?(){}|]/\\&/g' "$ROOT/lab/targets/$BIN/flag.txt" | tr -d '\n')
-	RUN_ARGS="--executor ronin --max-attempts 2 -s 7 --flag-regex $FLAG_REGEX"
+	RUN_ARGS="--max-attempts 2 -s 7 --flag-regex $FLAG_REGEX"
+	# opt into the reference oracle by exporting LICTOR_RONIN_EXPLOIT_<BIN>
+	# with the EXACT exploit name your external repo exposes.
+	ORACLE_VAR=$(printf 'LICTOR_RONIN_EXPLOIT_%s' "$BIN" | tr '[:lower:]' '[:upper:]')
+	ORACLE_NAME=$(eval "printf '%s' \"\${$ORACLE_VAR:-}\"")
+	if [ -n "$ORACLE_NAME" ]; then
+		RUN_ARGS="$RUN_ARGS --executor ronin --ronin-exploit $ORACLE_NAME"
+	fi
 	if [ -n "$BUILT" ]; then
 		RUN_ARGS="$RUN_ARGS --technique $BUILT"
 		if [ -f "$WORK/payload.bin" ]; then

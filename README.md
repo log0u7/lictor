@@ -75,7 +75,7 @@ lictor target add web01 10.0.0.5:9999 --from http://10.0.0.5:8000/binary
 lictor --target web01 acquire web01     # or: acquire web01 --target web01
 lictor --target web01 plan              # reads targets/web01/target.facts
 lictor --target web01 run web01 --facts targets/web01/target.facts \
-  --executor ronin --flag-regex "FLAG\{[^}]+\}"
+  --executor ronin --ronin-exploit my_exploit_name --flag-regex "FLAG\{[^}]+\}"
 lictor run ... --resume <run-id>        # the manifest is written per attempt:
                                         # an interruption is a pause, not an orphan
 ```
@@ -115,8 +115,25 @@ lictor build ret2func --facts target.facts -o payload.bin
 # ret:        win_symbol:win@4198870
 # payload:    payload.bin (24 bytes, arch x64)
 lictor run 127.0.0.1:9999 --facts target.facts \
-  --executor ronin --payload payload.bin
+  --executor ronin --ronin-exploit my_exploit_name --payload payload.bin
 ```
+
+### The ronin reference oracle (external, opt-in)
+
+Lictor ships **no exploit code** (see AGENTS rule 5). Hand-written
+exploits live in the **operator's own ronin repo, outside this tree**,
+and lictor treats them only as an opt-in reference oracle - never as
+its default path, never auto-selected.
+
+- Register your repo: `ronin-repos install <git-url-or-path> --name my-exploits`
+  (or `LICTOR_RONIN_REPO=... sh lab/setup.sh`).
+- Opt in per run: `--executor ronin --ronin-exploit <EXACT_NAME>` (or
+  `reference_oracle: true` in `lictor.yml`). The name is matched
+  **exactly** against `ronin-exploits list`; lictor never guesses an
+  exploit from the decided technique's name.
+- Without an explicit `--ronin-exploit NAME`, the run hands off (the
+  built payload + the recipe). The reference oracle is a check against
+  the operator's own craft, not a grader lictor drives for itself.
 
 The slot vocabulary, the metasm usage step by step, and the published
 lineage (metasm SSTIC 2007 -> the SSTIC 2008 deprotection paper ->

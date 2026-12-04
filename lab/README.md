@@ -48,17 +48,22 @@ lab/
   start.sh                    # http (acquisition) + 11 listeners (orw under setarch -R, the emporium pair via the wrappers)
   purple.sh                   # the purple loop: the coverage flips + the defender view
   Dockerfile                  # the targets AND the hardened matrix
-  ronin-repo/exploits/        # the operator's ronin exploits (discovered, never invented)
-  setup.sh                    # installs ronin-exploits + registers the local repo
-  demo.sh                     # replays the chain: run for the seven executable targets
-                              # (the oracle is the target's own flag), decide + handoff for uaf_heap
+  setup.sh                    # installs ronin-exploits + registers the EXTERNAL oracle repo
+  demo.sh                     # replays the chain: decide + build + handoff per target
+                              # (the oracle is the target's own flag; ronin is opt-in)
 ```
+
+The exploits are NOT in this tree (AGENTS rule 5). The hand-written
+ronin exploits live in the operator's own repo, outside lictor, and
+are an opt-in reference oracle only. `setup.sh` registers that repo
+(set `LICTOR_RONIN_REPO`); `demo.sh` runs the builder + handoff by
+default.
 
 ## The demo
 
 ```sh
-sh setup.sh        # ronin toolchain + local repo
-sh demo.sh         # scan, then per target: acquire -> decide -> build -> run
+sh setup.sh        # ronin toolchain + register the external oracle repo (opt-in)
+sh demo.sh         # scan, then per target: acquire -> decide -> build -> handoff
                    # (the vuln facts come off the binary AND its companion
                    # libraries; uaf_heap's heap class still enters via suggest)
                    # (run for the five stack targets, uaf_heap stops at plan/build)
@@ -77,9 +82,12 @@ What demo.sh does, per target:
 4. `lictor build <binary> --facts target.facts` - the offset is
    MEASURED (the cyclic pattern under the debugger) and the payload is
    assembled: measured padding + the fact-sourced return address.
-5. `lictor run ... --executor ronin --payload payload.bin --flag-regex ...` -
-   the closed loop; the executor DISCOVERS the lab exploit in the
-   operator's repos (never invented), runs it; the outcome is recorded.
+5. `lictor run ... --payload payload.bin --flag-regex ...` -
+   the closed loop; by default the built payload is handed off (the
+   operator runs it). Ronin is an opt-in reference oracle: add
+   `--executor ronin --ronin-exploit <EXACT_NAME>` to run a NAMED
+   hand-written exploit from your external repo (never auto-picked by
+   technique). The outcome is recorded.
    The mirror is the analysis target: the local service gets profiled
    and built against - run `lictor verify <target> --input crash-input.bin`
    yourself before anything runs against a real remote (the demo does
@@ -90,10 +98,9 @@ The honesty note: seven targets execute end-to-end (the built payload
 or the discovered exploit lands the real flag, the oracle is the
 target's own flag); uaf_heap stops at the handoff by design - the heap
 craft is the operator's exercise, and the system reports the handoff
-as a handoff instead of pretending. The exploits stay in the repo as
-the lab's test harness - and after editing one, refresh ronin's repo
-cache (`cp lab/ronin-repo/exploits/*.rb ~/.cache/ronin-repos/ronin-repo/exploits/`
-or `ronin-repos update`), or ronin keeps serving the old copy.
+as a handoff instead of pretending. If you opt into the ronin oracle,
+its exploits live in your external repo; after editing one, refresh
+ronin's cache (`ronin-repos update`) or ronin keeps serving the old copy.
 
 ## The classic CTF gotchas in this lab (on purpose)
 
@@ -123,11 +130,3 @@ of an attack trail (`lictor report --defender`). The blue team gets
 its scorecard; the SOC gets the timeline and the per-technique
 observables straight from the packs' `detection:` sections.
 
-## The bench
-
-`sh purple.sh` is the purple loop; `sh bench.sh` exports the
-TELEMETRY: the demo replay's trail as the artifact the LLM benchmarks
-shape wants (the tasks, the actions, the feedback - `lictor run` is
-the interactive environment; NYU CTF Bench / InterCode are the
-readers). The summary is `lictor/bench@1`, predictions with
-provenance, never field results.

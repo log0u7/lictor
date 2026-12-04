@@ -73,12 +73,40 @@ become required.
    outcome (JSONL, 0600).
 4. **lictor never decides**: it consumes augure; outcomes feed back through
    `Lictor::Priors.from_trail`, never by touching augure's internals.
-5. **No exploit code**: the exploits live in the operator's ronin repos;
-   lictor orchestrates them. `lictor build` measures (offset under the
-   debugger, return address from facts, committed assembly stubs). The
-   exploit NAME always comes from the operator's ronin repos.
+5. **No exploit code**: the exploits live in the operator's own ronin
+   repos, outside this tree, as an opt-in reference oracle. `lictor
+   build` measures (offset under the debugger, return address from
+   facts, committed assembly stubs). The exploit NAME always comes from
+   the operator, matched exactly - never derived from the technique.
 6. **TDD, no exceptions.** A PR with no test is a rejected PR.
 7. **SemVer.** Development is `0.y.z`: minor bumps may break.
+
+## Held-out policy (anti-contamination)
+
+Enforced by `spec/anti_contamination_spec.rb`; a red there is a
+rejected change, never a pattern to widen.
+
+- **Evaluation targets never enter this repo.** No eval/held-out
+  target source, binary, flag, ORACLE contract or name appears in
+  `lib/`, `lib/config/build_layouts.yml`, `bin/` or the specs. Specs use
+  synthetic binaries (the profiler's binary builder) and synthetic
+  packs; no spec embeds a lab target's real flag.
+- **No per-target exploit code.** No hand-written ronin exploit (no
+  `Ronin::Exploits::Exploit` subclass) lives here. The only generator
+  is the review-first scaffold template.
+- **Ronin is an external, opt-in reference oracle.** The operator's
+  exploits live in their own repo outside lictor. `run` executes one
+  only when the operator names it exactly (`--executor ronin
+  --ronin-exploit NAME`, or `reference_oracle: true` + `ronin_exploit:`
+  in `lictor.yml`). Lictor never picks an exploit from the decided
+  technique, and a benchmark never grades lictor on that oracle.
+- **The builder is honest.** A technique without a real build layout
+  reports "no build layout"; no alias pretends a technique is built.
+- **The ranking is augure's.** Lictor does not walk, reorder or filter
+  augure's ranking to find something it can execute (rule 4).
+- **Campaign material stays out**: training/eval targets, GRPO or
+  reward glue, benchmark telemetry exports belong in a separate
+  campaign repo.
 
 ## Lint and checks
 

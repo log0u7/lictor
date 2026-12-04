@@ -553,4 +553,3 @@ RSpec.describe Lictor::PayloadBuilder, "the layout variants walk" do
       /plt_csu: .*pop_rdi_ret.*static_stages: .*pop_rdi_rsi_rdx_ret/m)
   end
 end
-

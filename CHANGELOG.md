@@ -7,6 +7,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Remediation (clean/2026-12) - the November 2026 contamination
+
+Between 2026-11-01 and 2026-11-18 an LLM agent working on lictor for a
+third party (Brainforge) committed campaign material into this repo:
+evaluation and training "twin" targets with their ORACLE exploit
+contracts and flags, hand-written per-target ronin exploits, GRPO
+reward/dataset glue, benchmark exports, and lib changes tuned to those
+targets (a uaf-specific param lift, a rank-walking run loop, a
+`fmtstr_write` layout aliasing the leak, substring exploit discovery
+that let runs pick the hand-written exploits). This branch rebuilds
+from 4958397 and keeps only what is generic. Nothing is erased: the
+original commits stay in history and on their branches.
+
+- removed: the vendored `lab/ronin-repo` (exploit code), the GRPO glue
+  (`lab/grpo_reward_server.rb`, `lab/build_grpo_dataset.rb`), the
+  benchmark telemetry export (`lab/bench.sh`). Not carried: every
+  eval/eval2/train/MR5/MR7 target, ORACLE file and its lab wiring.
+- executor: ronin is now an external, opt-in reference oracle. No
+  discovery by technique (the substring match is gone); a run executes
+  only the exploit the operator names (`--ronin-exploit NAME`, exact
+  match against `ronin-exploits list`, or `reference_oracle: true` in
+  lictor.yml). Default unchanged: build + manual handoff.
+- executor: kept the watchdog (process-group kill, soft/hard caps,
+  `timeout: true` as an outcome) and the payload_file-refusal retry
+  whose result carries the second run's timeout.
+- run: `params:` (`--param K=V`) forwards operator-supplied constants
+  verbatim; the uaf_tcache win_addr special case is removed. The
+  rank-by-rank walk was NOT kept: lictor does not reorder augure's
+  ranking (rule 4).
+- builder: kept the generic work - layout variants, `sym:` refs,
+  `+N` arithmetic, the NUL-terminated channel check, the `word` slot,
+  the per-variant offset requirement, the ret2libc strike/leak_stage
+  variants and the `fmtstr_leak` layout. Dropped the `fmtstr_write`
+  alias: a technique with no real layout reports "no build layout".
+- suggestion: the LLM merge goes through augure's suggested
+  provenance (kept as is).
+- harvest: the multi-label banner fix (kept; spec banners neutralised).
+- specs: `anti_contamination_spec` enforces the held-out policy (no
+  eval names / campaign tags / ORACLE refs in lib, layouts, bin or
+  specs; no exploit classes; no vendored repo; no flag in specs; no
+  layout alias). The "real augure pack layouts" spec was not kept: it
+  exercised campaign packs the clean augure does not ship.
+- docs: AGENTS.md / CONTRIBUTING.md carry the held-out policy; README
+  and lab/README document pointing lictor at an external ronin repo.
+
 - acquire profiles the companion libraries beside the binary and
   merges their facts (the parity rule: the target is the binary AND
   every library shipped next to it). The lab demo loses its last

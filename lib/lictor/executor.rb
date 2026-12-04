@@ -6,8 +6,8 @@ require "tmpdir"
 module Lictor
   # The execution layer. The interface is uniform; the implementations
   # differ in how much they dare. ManualExecutor (the default) executes
-  # NOTHING - it hands off. RoninExecutor is the opt-in REFERENCE
-  # ORACLE: it runs one hand-written exploit the operator NAMED from
+  # NOTHING - it hands off. RoninExecutor is the opt-in reference
+  # oracle: it runs one hand-written exploit the operator NAMED from
   # their own external ronin repo. It never picks an exploit for a
   # decided technique (AGENTS rules 4 and 5).
   class ExecutorError < StandardError; end

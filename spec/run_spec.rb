@@ -44,7 +44,7 @@ RSpec.describe Lictor::Run do
   end
 
   it "the flag the executor reports surfaces in the steps (the proof on screen)" do
-    flag = "FLAG{augure_decides_lictor_executes}"
+    flag = "FLAG{synthetic_spec_flag}"
     executor = stub_executor.new([{executed: true, success: true, flag: flag}])
     result = described_class.run(
       target: "192.168.56.10", facts: facts_text, trail: trail,

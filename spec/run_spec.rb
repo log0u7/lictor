@@ -18,9 +18,11 @@ RSpec.describe Lictor::Run do
         @results = results
       end
 
-      def execute(target:, technique:, recipe:, exploit_name: nil, payload: nil, flag_regex: nil)
+      def execute(target:, technique:, recipe:, exploit_name: nil, payload: nil, flag_regex: nil,
+        params: nil)
         r = @results.empty? ? {executed: true, success: true} : @results.shift
         r[:technique] = technique
+        r[:params] = params
         r
       end
     end
@@ -102,7 +104,8 @@ RSpec.describe "the run's auto-scaffold" do
         @technique = technique
       end
 
-      def execute(target:, technique:, recipe:, exploit_name: nil, payload: nil, flag_regex: nil)
+      def execute(target:, technique:, recipe:, exploit_name: nil, payload: nil, flag_regex: nil,
+        params: nil)
         if Dir.empty?(@repo)
           {executed: false, success: nil, note: "no #{@technique} exploit"}
         else
@@ -316,9 +319,11 @@ RSpec.describe Lictor::Run, "the pinned technique" do
         @results = results
       end
 
-      def execute(target:, technique:, recipe:, exploit_name: nil, payload: nil, flag_regex: nil)
+      def execute(target:, technique:, recipe:, exploit_name: nil, payload: nil, flag_regex: nil,
+        params: nil)
         r = @results.empty? ? {executed: true, success: true} : @results.shift
         r[:technique] = technique
+        r[:params] = params
         r
       end
     end
@@ -333,5 +338,59 @@ RSpec.describe Lictor::Run, "the pinned technique" do
       executor: executor, max_attempts: 3, seed: 42, technique: "shellcode"
     )
     expect(result[:steps].first[:technique]).to eq("shellcode")
+  end
+end
+
+RSpec.describe Lictor::Run, "operator-supplied params" do
+  let(:dir) { Dir.mktmpdir }
+  let(:trail_path) { File.join(dir, "t.jsonl") }
+  let(:trail) { Lictor::Trail.new(trail_path) }
+  # a measured win symbol sits in the facts: the loop must NOT lift it
+  # into a per-technique exploit param on its own (no special case)
+  let(:facts_text) do
+    "nx(\"true\").\npie(\"false\").\ncanary(\"false\").\nplt(\"system\").\n" \
+      "gadget(\"pop_rdi_ret\", 1).\nvuln_hint(\"unsafe_func:gets\").\n" \
+      "win_symbol(\"win\", 4198886).\n"
+  end
+  let(:recorder) do
+    Class.new do
+      attr_reader :seen
+
+      def execute(target:, technique:, recipe:, exploit_name: nil, payload: nil, flag_regex: nil,
+        params: nil)
+        @seen = {params: params, exploit_name: exploit_name}
+        {executed: true, success: true}
+      end
+    end
+  end
+
+  it "forwards the operator's params verbatim to the executor" do
+    executor = recorder.new
+    result = described_class.run(
+      target: "127.0.0.1:9999", facts: facts_text, trail: trail,
+      executor: executor, max_attempts: 1, seed: 42, params: {"win_addr" => "0x4011e6"}
+    )
+    expect(executor.seen[:params]).to eq({"win_addr" => "0x4011e6"})
+    expect(result[:steps].first[:params]).to eq({"win_addr" => "0x4011e6"})
+  end
+
+  it "derives no params from the facts by itself (no per-technique lift)" do
+    executor = recorder.new
+    result = described_class.run(
+      target: "192.168.56.10", facts: facts_text, trail: trail,
+      executor: executor, max_attempts: 1, seed: 42
+    )
+    expect(executor.seen[:params]).to be_nil
+    expect(result[:steps].first[:params]).to be_nil
+  end
+
+  it "passes no exploit name unless the operator named one" do
+    executor = recorder.new
+    described_class.run(target: "192.168.56.10", facts: facts_text, trail: trail,
+      executor: executor, max_attempts: 1, seed: 42)
+    expect(executor.seen[:exploit_name]).to be_nil
+    described_class.run(target: "192.168.56.10", facts: facts_text, trail: trail,
+      executor: executor, max_attempts: 1, seed: 42, ronin_exploit: "my_exploit")
+    expect(executor.seen[:exploit_name]).to eq("my_exploit")
   end
 end

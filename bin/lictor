@@ -54,7 +54,13 @@ parser = OptionParser.new do |opts|
   opts.on("--packs DIR", "Technique packs directory (default: packs/)") { |v| options[:packs] = v }
   opts.on("--max-inputs N", Integer, "Fuzz budget: mutated inputs to try (default 50)") { |v| options[:max_inputs] = v }
   opts.on("--mutator NAME", "ruby (default) or radamsa if installed") { |v| options[:mutator] = v }
-  opts.on("--executor NAME", "manual (default) or ronin") { |v| options[:executor] = v }
+  opts.on("--executor NAME", "manual (default) or ronin (the opt-in reference oracle)") { |v| options[:executor] = v }
+  opts.on("--ronin-exploit NAME", "The EXACT ronin exploit name to run (ronin oracle; never auto-picked)") { |v| options[:ronin_exploit] = v }
+  opts.on("--param K=V", "A measured constant forwarded to the named exploit (repeatable)") do |v|
+    k, val = v.split("=", 2)
+    abort("lictor: --param wants K=V") unless k && val
+    (options[:params] ||= {})[k] = val
+  end
   opts.on("--technique NAME", "Override the technique the build implements (default: augure's pick)") { |v| options[:technique] = v }
   opts.on("--payload FILE", "Send a pre-built payload (from `lictor build`) with run") { |v| options[:payload] = v }
   opts.on("--shellcode-path PATH", "The flag path embedded in the shellcode stubs (build)") { |v| options[:shellcode_path] = v }
@@ -94,7 +100,7 @@ HELP = {
   "fuzz" => "fuzz <binary> [--max-inputs N] [--mutator ruby|radamsa] [--triage-backend gdb]\n    Discover crashes, triage the best one, trail both.",
   "harvest" => "harvest <host:port> [--facts PATH]\n    Parse the service banner's hex leaks into leaked_address facts.",
   "suggest" => "suggest <facts-file> \"fact(\"atom\").\n...\" [-o PATH]\n    Simulate the fact merge, print the decision delta; -o writes the merged base.",
-  "run" => "run <target> --facts PATH [--executor manual|ronin] [--payload FILE]\n    The closed loop: decide, execute (or hand off), outcome, re-decide.",
+  "run" => "run <target> --facts PATH [--executor manual|ronin --ronin-exploit NAME] [--param K=V] [--payload FILE]\n    The closed loop: decide, execute (or hand off), outcome, re-decide.",
   "build" => "build <binary> [--facts PATH] [-o payload.bin]\n    Measure the offset, resolve the addresses from the facts, emit the payload.",
   "exploit" => "exploit scaffold <technique> <binary>\n    Draft a ronin exploit from the measured constants into your repo.",
   "draft" => "draft <facts> [--bin PATH]\n    Auto-draft a technique pack from the facts into staging/."
@@ -355,7 +361,16 @@ when "run"
   # The closed loop, opt-in: decide -> execute -> outcome -> re-decide.
   target = ARGV.shift or abort(parser.to_s)
   abort("lictor: run needs --facts <facts-file> (scan/profile first)") unless options[:facts]
-  executor_kind = (options[:executor] || :manual).to_sym
+  # ronin is the opt-in reference oracle: --executor ronin, or
+  # `reference_oracle: true` in lictor.yml. It runs only the exploit the
+  # operator names EXACTLY (--ronin-exploit); without a name every
+  # attempt hands off. Default: the manual executor (handoff).
+  config = Lictor::Config.load
+  executor_kind = (options[:executor] || (config[:reference_oracle] == true ? :ronin : :manual)).to_sym
+  ronin_exploit = options[:ronin_exploit] || config[:ronin_exploit]
+  if executor_kind == :ronin && !ronin_exploit
+    warn "lictor: the ronin oracle runs only a NAMED exploit (--ronin-exploit NAME) - handing off"
+  end
 
     result = Lictor::Run.run(target: target, facts: File.read(options[:facts]), trail: trail,
                              executor: Lictor::Executor.resolve(executor_kind),
@@ -368,7 +383,9 @@ when "run"
                              flag_regex: options[:flag_regex],
                              manifest_path: File.join(when_state, "run.json"),
                              resume: options[:resume],
-                             technique: options[:technique])
+                             technique: options[:technique],
+                             params: options[:params],
+                             ronin_exploit: ronin_exploit)
   puts "run:     #{result[:run_id]}  (interrupted? resume: lictor run ... --resume #{result[:run_id]})"
   puts "status:  #{result[:status]}"
   result[:steps].each do |s|

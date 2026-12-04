@@ -19,7 +19,8 @@ module Lictor
 
     def run(target:, facts:, trail:, executor: nil, max_attempts: 3,
       seed: nil, priors: nil, packs: nil, payload: nil, binary: nil, repo_dir: nil,
-      flag_regex: nil, manifest_path: nil, resume: nil, technique: nil)
+      flag_regex: nil, manifest_path: nil, resume: nil, technique: nil,
+      params: nil, ronin_exploit: nil)
       executor ||= ManualExecutor.new
       attempts = []
       leaks = {}
@@ -94,8 +95,16 @@ module Lictor
         technique = decision[:selected]
         break if technique.nil?
 
+        # params: measured constants the OPERATOR supplies (--param
+        # k=v), forwarded verbatim to the executor. Lictor never derives
+        # them per technique or per target: a technique-specific lift
+        # (e.g. one class's win address) is a per-target craft decision
+        # that belongs to the operator or to augure, not to the loop.
+        # ronin_exploit: the EXACT exploit name for the opt-in reference
+        # oracle; nil means no ronin exploit is ever picked.
         result = executor.execute(target: target, technique: technique,
-          recipe: decision[:recipe], payload: payload, flag_regex: flag_regex)
+          recipe: decision[:recipe], payload: payload, flag_regex: flag_regex,
+          params: params, exploit_name: ronin_exploit)
         # The leak capture: the service's own output hex addresses
         # become leaked_address facts for the NEXT attempt (the
         # two-steps: leak, then rebuild with the observed values). The
@@ -114,9 +123,10 @@ module Lictor
         end
 
         # The repos have no exploit for the decided technique and the
-        # binary is in hand: scaffold it (measured constants), trail it,
-        # and the NEXT attempt discovers it. The operator still reviews
-        # the file - the loop does not invent craft, it drafts it.
+        # binary is in hand: scaffold a DRAFT (measured constants) and
+        # trail it. Nothing runs it automatically: the operator reviews
+        # the file and, if they keep it, names it (--ronin-exploit) -
+        # the loop does not invent craft, it drafts it.
         scaffolded_now = false
         if !result[:executed] && binary && repo_dir && !scaffolded_techniques.include?(technique)
           require "augure-profiler" # lazy: the scaffold path loads metasm
@@ -134,7 +144,11 @@ module Lictor
         attempt = {
           technique: technique, executed: result[:executed],
           success: result[:success], exploit: result[:exploit], handoff: result[:handoff],
-          flag: result[:flag],
+          flag: result[:flag], params: params,
+          # the watchdog's verdict: a hung-and-killed runner is
+          # recorded, never silent (a bench measured hours of
+          # trail silence from one abandoned worker)
+          timeout: result[:timeout],
           # the runner's output: the oracle's search region AND the
           # debugging record - without it a failed attempt is a black
           # box (the flag_regex eats the only copy of the output)
@@ -146,17 +160,24 @@ module Lictor
         # and recording it as a failure systematically downgrades the
         # decided technique for every future decision.
         if result[:executed]
-          trail.record(run: run_id, type: "outcome", technique: technique,
-            success: result[:success] == true, executed: true,
-            target: target)
+          if result[:timeout]
+            # the watchdog killed the runner: the outcome says so -
+            # "hung and killed" is not "ran and failed fast"
+            trail.record(run: run_id, type: "outcome", technique: technique,
+              success: false, executed: true, target: target, timeout: true)
+          else
+            trail.record(run: run_id, type: "outcome", technique: technique,
+              success: result[:success] == true, executed: true,
+              target: target)
+          end
         end
         break if result[:success] == true
 
         # Failed execution: avoid repeating the same technique with the
         # same evidence - the failed outcome feeds the priors next round.
         # A handoff also stops: the recipe is identical, nothing was
-        # attempted. But a fresh auto-scaffold CHANGED the repos: the
-        # next attempt discovers it, so the loop continues.
+        # attempted. A fresh auto-scaffold gets one more attempt (the
+        # operator-named exploit, if any, runs again with the new state).
         break unless result[:executed] || scaffolded_now
       end
 

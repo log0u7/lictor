@@ -13,6 +13,11 @@ lictor-trail.jsonl
 demo-trail.jsonl
 runs.jsonl
 *.jsonl.bak
+# root demo-run artifacts: outputs, never tracked
+/trail.jsonl
+/engagement.md
+# lab/bench.sh output
+/bench/
 core
 core.*
 payload.bin

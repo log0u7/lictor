@@ -120,9 +120,9 @@ module Lictor
       # A neutral cwd: a Gemfile in the working directory pulls the
       # subprocess back into a bundle context where ronin-exploits
       # "is not included in the bundle".
-      out, timed_out, status = nil
+      output, timed_out, status = nil
       Dir.chdir(Dir.tmpdir) do
-        out, timed_out, status = run_with_watchdog(args, hard_timeout: timeout || HARD_TIMEOUT)
+        output, timed_out, status = run_with_watchdog(args, hard_timeout: timeout || HARD_TIMEOUT)
       end
       # An exploit that declares no payload_file param refuses it
       # INSTANTLY ("[!] unknown param: :payload_file") - a refusal, not
@@ -132,13 +132,13 @@ module Lictor
       # and the rep trail showed timeout=nil while the runner was
       # killed hung).
       if !timed_out && status && !status.success? && payload &&
-          out.include?("[!] unknown param: :payload_file")
+          output.include?("[!] unknown param: :payload_file")
         i = args.index { |a| a.start_with?("payload_file=") }
         retry_args = args.dup
         retry_args.delete_at(i) # the payload_file value
         retry_args.delete_at(i - 1) # its --param flag
         Dir.chdir(Dir.tmpdir) do
-          out, timed_out, status = run_with_watchdog(retry_args, hard_timeout: timeout || HARD_TIMEOUT)
+          output, timed_out, status = run_with_watchdog(retry_args, hard_timeout: timeout || HARD_TIMEOUT)
         end
       end
       # A timeout is an outcome, not a crash: the trail shows the
@@ -146,7 +146,7 @@ module Lictor
       # it, the run moves on to the next technique.
       if timed_out
         return {executed: true, success: false, exploit: exploit_name,
-                output: out, timeout: true}
+                output: output, timeout: true}
       end
       # Success semantics: the flag in the OUTPUT is the truth the
       # operator cares about; the exit code lies both ways (a polite
@@ -154,10 +154,10 @@ module Lictor
       # non-zero after landing the flag). Without a flag regex the exit
       # code stays the oracle - the honest, weaker fallback.
       if flag_regex
-        flag = out[/#{flag_regex}/]
-        {executed: true, success: !flag.nil?, exploit: exploit_name, output: out, flag: flag}
+        flag = output[/#{flag_regex}/]
+        {executed: true, success: !flag.nil?, exploit: exploit_name, output: output, flag: flag}
       else
-        {executed: true, success: status.success?, exploit: exploit_name, output: out}
+        {executed: true, success: status.success?, exploit: exploit_name, output: output}
       end
     end
 

@@ -18,7 +18,7 @@ RSpec.describe Lictor::FmtWrite do
     word = lambda do |k|
       slice = buffer[k * pointer_bytes, pointer_bytes].to_s
       slice = slice.ljust(pointer_bytes, "\x00")
-      slice.unpack1(pointer_bytes == 8 ? "Q<" : "L<")
+      slice.unpack1((pointer_bytes == 8) ? "Q<" : "L<")
     end
     mem = {}
     count = written

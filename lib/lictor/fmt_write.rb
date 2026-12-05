@@ -65,7 +65,7 @@ module Lictor
       end
       raise FmtWriteError, "the format argument index did not converge" unless body
 
-      addresses = units.map { |u| [u[:addr]].pack(pointer_bytes == 8 ? "Q<" : "L<") }.join
+      addresses = units.map { |u| [u[:addr]].pack((pointer_bytes == 8) ? "Q<" : "L<") }.join
       {format: body.b, addresses: addresses.b, arg0: addr_slot0}
     end
 

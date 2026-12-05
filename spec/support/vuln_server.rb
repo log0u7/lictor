@@ -90,12 +90,12 @@ module VulnServer
         Thread.new(client) do |sock|
           pid = Process.spawn(bin, in: sock, out: sock, err: File::NULL)
           Process.wait(pid)
-        rescue StandardError
+        rescue
           nil
         ensure
           begin
             sock.close
-          rescue StandardError
+          rescue
             nil
           end
         end
@@ -106,7 +106,7 @@ module VulnServer
 
   def stop(server, thread)
     server.close
-  rescue StandardError
+  rescue
     nil
   ensure
     thread&.kill

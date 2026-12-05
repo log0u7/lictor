@@ -111,7 +111,7 @@ module Lictor
     end
 
     def deliver_bytes(stage, bytes, technique, flag_regex, build)
-      answer = stage.strike!(payload: bytes)
+      stage.strike!(payload: bytes)
       transcript = stage.transcript
       flag = flag_regex && transcript[/#{flag_regex}/]
       if flag
@@ -151,15 +151,19 @@ module Lictor
       end
 
       space = anchor(stage.leaks, facts)
-      return fail_with(technique, :base_unresolved,
-        "no leak to anchor a base: the service volunteered #{stage.leaks.keys.inspect}, " \
-        "no sym_addr fact names any of them") unless space
+      unless space
+        return fail_with(technique, :base_unresolved,
+          "no leak to anchor a base: the service volunteered #{stage.leaks.keys.inspect}, " \
+          "no sym_addr fact names any of them")
+      end
 
       extra = +facts.to_s
       needed.each do |name|
         off = sym_off(facts, name)
-        return fail_with(technique, :missing_primitive,
-          "the strike needs leak:#{name} but no sym_addr(\"#{name}\") fact gives its static offset to compute base+offset") unless off
+        unless off
+          return fail_with(technique, :missing_primitive,
+            "the strike needs leak:#{name} but no sym_addr(\"#{name}\") fact gives its static offset to compute base+offset")
+        end
 
         extra << %(leaked_address("#{name}", #{space.at(off)}).\n)
       end
@@ -213,9 +217,8 @@ module Lictor
     end
 
     def safe_build(binary:, facts:, technique:, out:, packs:, only_variant: nil)
-      build = PayloadBuilder.build(binary: binary, facts: facts.to_s, technique: technique,
+      PayloadBuilder.build(binary: binary, facts: facts.to_s, technique: technique,
         out: out, packs: packs)
-      build
     rescue PayloadBuilder::BuildError => e
       reason = Observation.classify_build_error(e.message)
       fail_with(technique, reason, e.message)

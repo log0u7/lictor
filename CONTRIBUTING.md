@@ -83,7 +83,7 @@ become required.
 
 ## Held-out policy (anti-contamination)
 
-Enforced by `spec/anti_contamination_spec.rb`; a red there is a
+Enforced by `spec/product_integrity_spec.rb`; a red there is a
 rejected change, never a pattern to widen.
 
 - **Evaluation targets never enter this repo.** No eval/held-out

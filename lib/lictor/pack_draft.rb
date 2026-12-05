@@ -28,6 +28,10 @@ module Lictor
       sink = measurements[:sink]
       raise DraftError, "no measured sink - the draft would be pure invention" unless sink
 
+      unless sink.to_s.match?(/\A\w+\z/)
+        raise DraftError, "sink must be a bare symbol name, got #{sink.to_s.inspect}"
+      end
+
       name = "autodraft_#{sink}"
       layout = measurements[:offset] ? [["padding", "measured_offset"]] : []
       layout << ["qword", "win"] if facts.include?("win_symbol(")
@@ -63,7 +67,6 @@ module Lictor
         "priors" => [5, 15],
         "build" => {"technique" => name, "arch" => "any", "layout" => layout}
       }
-      require "yaml"
       text = YAML.dump(yaml)
       FileUtils.mkdir_p(staging_dir)
       dest = File.join(staging_dir, "#{name}.yml")
@@ -72,11 +75,13 @@ module Lictor
       # the armor reads the draft: a refused draft stays on disk with
       # the refusal in the trail - the operator decides what to do
       status = begin
-        Augure::PackLoader.load_dir(staging_dir)
         Augure::PackLoader.corpus_guard(Augure::PackLoader.load_dir(staging_dir))
         "valid"
       rescue Augure::PackError => e
-        "refused: #{e.message[0, 80]}"
+        "refused: #{e.message[0, 200]}"
+      rescue Augure::Error, Psych::Exception => e
+        # known load/validate failures only: a programming error must still crash
+        "refused: #{e.class}: #{e.message[0, 200]}"
       end
       {path: dest, status: status, technique: name}
     end

@@ -1,1 +1,0 @@
-FLAG{uaf_eval_reuse_paints_sketch}

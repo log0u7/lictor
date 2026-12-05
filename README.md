@@ -33,7 +33,11 @@ find out why afterwards - or never. lictor inverts that:
   evidence** (augure's explain payload: rule ID, facts, seeded draw);
 - every action is **trailed** - one JSONL line, attributable, replayable;
 - the dangerous edge - execution - is opt-in: the default executor is
-  the handoff, which prints the recipe and runs nothing.
+  the handoff, which prints the recipe and runs nothing. Two opt-in
+  executors go further - `builder` assembles the payload from facts,
+  delivers it over the Tube itself and reads the flag (no ronin, no
+  hand-written exploit); `ronin` runs one exploit the operator names
+  from their own repo (the reference oracle).
 - the mirror is the analysis target: the scan identifies, the local
   reproduction gets profiled and built against, `verify` proves the
   remote faults like the local model.
@@ -75,7 +79,7 @@ lictor target add web01 10.0.0.5:9999 --from http://10.0.0.5:8000/binary
 lictor --target web01 acquire web01     # or: acquire web01 --target web01
 lictor --target web01 plan              # reads targets/web01/target.facts
 lictor --target web01 run web01 --facts targets/web01/target.facts \
-  --executor ronin --flag-regex "FLAG\{[^}]+\}"
+  --executor ronin --ronin-exploit my_exploit_name --flag-regex "FLAG\{[^}]+\}"
 lictor run ... --resume <run-id>        # the manifest is written per attempt:
                                         # an interruption is a pause, not an orphan
 ```
@@ -115,8 +119,25 @@ lictor build ret2func --facts target.facts -o payload.bin
 # ret:        win_symbol:win@4198870
 # payload:    payload.bin (24 bytes, arch x64)
 lictor run 127.0.0.1:9999 --facts target.facts \
-  --executor ronin --payload payload.bin
+  --executor ronin --ronin-exploit my_exploit_name --payload payload.bin
 ```
+
+### The ronin reference oracle (external, opt-in)
+
+Lictor ships **no exploit code** (see AGENTS rule 5). Hand-written
+exploits live in the **operator's own ronin repo, outside this tree**,
+and lictor treats them only as an opt-in reference oracle - never as
+its default path, never auto-selected.
+
+- Register your repo: `ronin-repos install <git-url-or-path> --name my-exploits`
+  (or `LICTOR_RONIN_REPO=... sh lab/setup.sh`).
+- Opt in per run: `--executor ronin --ronin-exploit <EXACT_NAME>` (or
+  `reference_oracle: true` in `lictor.yml`). The name is matched
+  **exactly** against `ronin-exploits list`; lictor never guesses an
+  exploit from the decided technique's name.
+- Without an explicit `--ronin-exploit NAME`, the run hands off (the
+  built payload + the recipe). The reference oracle is a check against
+  the operator's own craft, not a grader lictor drives for itself.
 
 The slot vocabulary, the metasm usage step by step, and the published
 lineage (metasm SSTIC 2007 -> the SSTIC 2008 deprotection paper ->
@@ -141,7 +162,7 @@ in [augure/docs/build-format.md](../augure/docs/build-format.md).
 | `suggest <facts>` | The agent proposes observations as facts; augure re-decides and the delta comes back - `-o PATH` writes the merged base, so the enrichment is not a dry run. |
 | `draft <facts>` | No technique applies? The observed facts + the measured constants draft a PACK in the staging dir, armor-validated, for the operator to review and install. |
 | `exploit scaffold <technique>` | Draft the ronin exploit for a decided technique: the measured constants embedded, the payload loader wired - review, commit, run. |
-| `run <target>` | The closed loop: decide, execute, outcome, re-decide - with an attempt budget, `--flag-regex` as the success oracle (the flag in the output, not the exit code), the leak capture (the output's hex addresses become facts for the next attempt) and the run manifest (`--resume <id>` continues an interrupted run). |
+| `run <target>` | The closed loop: decide, execute, outcome, re-decide - with an attempt budget, `--flag-regex` as the success oracle (the flag in the output, not the exit code), the leak capture (the output's hex addresses become facts for the next attempt) and the run manifest (`--resume <id>` continues an interrupted run). Executors: `manual` (default, handoff), `builder` (`--executor builder`: assemble from facts, deliver over the Tube, read the flag - no ronin), `ronin` (the opt-in reference oracle). |
 | `outcome <run-id>` | Record the result; the next decision adapts the priors. |
 | `report` | The auditable engagement report (markdown, provenance included) - `--defender` renders the blue-side view: the action timeline + the packs' `detection:` hints. |
 | `rule validate/install/list` | Teach augure a new technique - as data, through the armor. |

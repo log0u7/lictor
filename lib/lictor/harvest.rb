@@ -48,7 +48,7 @@ module Lictor
         # skipped first, the plain preceding word is the fallback. The
         # greedy .* prefix forces the LAST word() before the address:
         # "arm() at 0x.. fire() at 0x.." must name the SECOND address
-        # "fire", not the first label's greedy tail (the callme-eval
+        # "fire", not the first label's greedy tail (the multi-label
         # regression: one label owned five addresses).
         before = banner[0...Regexp.last_match.pre_match.length]
         name = before[/.*\b([A-Za-z_][A-Za-z0-9_]*)\s*\(\s*\)\s*[^\n]*\z/, 1] ||

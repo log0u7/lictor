@@ -1,1 +1,0 @@
-FLAG{mr5_ret2libc_no_leak_static}

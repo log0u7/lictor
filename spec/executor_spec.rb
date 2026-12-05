@@ -57,15 +57,13 @@ RSpec.describe Lictor::RoninExecutor do
     path
   end
 
-  it "discovers which installed exploits match the decided technique (naming convention)" do
+  it "lists the installed exploit names (names only)" do
     executor = described_class.new(runner: stub_runner)
-    matches = executor.discover("ret2plt")
-    expect(matches).to eq(["lab_ret2plt_001"])
+    expect(executor.available).to eq(%w[lab_ret2plt_001 lab_srop_001 other_thing_002])
   end
 
-  it "returns [] when no repo exploit matches the technique" do
-    executor = described_class.new(runner: stub_runner)
-    expect(executor.discover("heap_tcache")).to eq([])
+  it "has no technique-based discovery at all (no substring match)" do
+    expect(described_class.new(runner: stub_runner)).not_to respond_to(:discover)
   end
 
   it "executes the matching exploit against the consented target" do
@@ -77,18 +75,30 @@ RSpec.describe Lictor::RoninExecutor do
     expect(result[:exploit]).to eq("lab_ret2plt_001")
   end
 
-  it "auto-discovers the exploit when none is named" do
-    executor = described_class.new(runner: stub_runner)
+  it "never picks an exploit for the decided technique when none is named" do
+    # the stub repo holds lab_srop_001: the old substring discovery ran
+    # it for technique "srop". Now nothing runs without an explicit name.
+    executor = described_class.new(runner: stub_runner, reference_oracle: true)
     result = executor.execute(target: "192.168.56.10:9999", technique: "srop", recipe: recipe)
-    expect(result[:exploit]).to eq("lab_srop_001")
-    expect(result[:executed]).to be(true)
+    expect(result[:executed]).to be(false)
+    expect(result[:exploit]).to be_nil
+    expect(result[:note]).to include("--ronin-exploit NAME")
   end
 
-  it "returns an honest no-match instead of executing anything" do
-    executor = described_class.new(runner: stub_runner)
-    result = executor.execute(target: "192.168.56.10:9999", technique: "heap_tcache", recipe: recipe)
-    expect(result[:executed]).to be(false)
-    expect(result[:note]).to include("no heap_tcache exploit")
+  it "the reference oracle runs a named exploit only on an EXACT name match" do
+    executor = described_class.new(runner: stub_runner, reference_oracle: true)
+    partial = executor.execute(target: "192.168.56.10:9999", technique: "ret2plt", recipe: recipe,
+      exploit_name: "ret2plt")
+    expect(partial[:executed]).to be(false)
+    expect(partial[:note]).to include("no exploit named exactly")
+    exact = executor.execute(target: "192.168.56.10:9999", technique: "ret2plt", recipe: recipe,
+      exploit_name: "lab_ret2plt_001")
+    expect(exact[:executed]).to be(true)
+    expect(exact[:exploit]).to eq("lab_ret2plt_001")
+  end
+
+  it "the CLI-resolved ronin executor is the exact-match reference oracle" do
+    expect(Lictor::Executor.resolve(:ronin).instance_variable_get(:@reference_oracle)).to be(true)
   end
 end
 
@@ -122,23 +132,10 @@ RSpec.describe "the executor watchdog" do
       exploit_name: "whatever", timeout: 1)
     expect(result[:timeout]).to be true
     child_pid = File.read("#{spawner}.pid").to_i
-    # SIGKILL lands instantly; the orphan's ESRCH can lag on slow
-    # runners (the pid stays a reaping zombie until init collects it).
-    # The contract is "no orphan survives": gone within the bound.
-    gone = false
-    50.times do
-      begin
-        Process.kill(0, child_pid)
-      rescue Errno::ESRCH
-        gone = true
-        break
-      end
-      sleep 0.05
-    end
-    expect(gone).to be(true)
+    expect { Process.kill(0, child_pid) }.to raise_error(Errno::ESRCH)
   end
 
-  it "kills a SILENT runner on the soft timeout - the exact MR6 bench hang" do
+  it "kills a SILENT runner on the soft timeout - the measured hang" do
     silent = File.join(Dir.mktmpdir, "silent.sh")
     File.write(silent, "#!/bin/sh\nsleep 300\n")
     File.chmod(0o755, silent)
@@ -221,18 +218,67 @@ RSpec.describe "the executor reads the flag, not the exit code" do
   end
 end
 
-RSpec.describe "the executor carries measured params" do
+RSpec.describe "the executor retries the refused payload_file param" do
   let(:recipe) do
-    {technique: "uaf_tcache", runner: "ronin", mixin: "RemoteTCP",
-     console: "ronin-exploits run <exploit-name-from-your-repos> --technique uaf_tcache"}
+    {technique: "probe", runner: "ronin", mixin: "Binary",
+     console: "ronin-exploits run x --technique probe"}
   end
 
-  it "forwards the measured win_addr to the exploit" do
+  def runner(without_param:)
+    path = File.join(Dir.mktmpdir, "ronin-exploits")
+    File.write(path, <<~SH)
+      #!/bin/sh
+      if [ "$1" = "list" ]; then
+        echo "  my_probe_exploit"
+      elif [ "$1" = "run" ]; then
+        case "$*" in
+          *payload_file=*)
+            echo "[!] unknown param: :payload_file"
+            exit 1
+            ;;
+          *)
+            #{without_param}
+            ;;
+        esac
+      fi
+    SH
+    File.chmod(0o755, path)
+    path
+  end
+
+  it "retries once without the param and the result reflects the SECOND run" do
+    exec = Lictor::RoninExecutor.new(runner: runner(without_param: 'echo "second run ran"; exit 0'))
+    result = exec.execute(target: "127.0.0.1:9999", technique: "probe", recipe: recipe,
+      exploit_name: "my_probe_exploit", payload: "/tmp/payload.bin")
+    expect(result[:executed]).to be(true)
+    expect(result[:success]).to be(true)
+    expect(result[:output]).to include("second run ran"),
+      "the result still shows the refused first run - the retry never landed"
+  end
+
+  it "the retry propagates the second run's timeout (a hung retry is not a silent pass)" do
+    exec = Lictor::RoninExecutor.new(runner: runner(without_param: "sleep 300"))
+    result = exec.execute(target: "127.0.0.1:9999", technique: "probe", recipe: recipe,
+      exploit_name: "my_probe_exploit", payload: "/tmp/payload.bin", timeout: 1)
+    expect(result[:executed]).to be(true)
+    expect(result[:timeout]).to be(true),
+      "the second run hung and was killed - the result must say so, not show the first run"
+    expect(result[:success]).to be(false)
+  end
+end
+
+RSpec.describe "the executor carries measured params" do
+  let(:recipe) do
+    {technique: "ret2func", runner: "ronin", mixin: "RemoteTCP",
+     console: "ronin-exploits run <exploit-name-from-your-repos> --technique ret2func"}
+  end
+
+  it "forwards the operator's params to the named exploit" do
     echoer = File.join(Dir.mktmpdir, "ronin-exploits")
     File.write(echoer, <<~SH)
       #!/bin/sh
       if [ "$1" = "list" ]; then
-        echo "  lab_uaf_tcache_001"
+        echo "  my_exploit"
       elif [ "$1" = "run" ]; then
         echo "args: $*"
         exit 0
@@ -240,8 +286,8 @@ RSpec.describe "the executor carries measured params" do
     SH
     File.chmod(0o755, echoer)
     executor = Lictor::RoninExecutor.new(runner: echoer)
-    result = executor.execute(target: "127.0.0.1:19991", technique: "uaf_tcache",
-      recipe: recipe, params: {"win_addr" => "0x4012e6"})
+    result = executor.execute(target: "127.0.0.1:9999", technique: "ret2func",
+      recipe: recipe, exploit_name: "my_exploit", params: {"win_addr" => "0x4012e6"})
     expect(result[:output]).to include("--param win_addr=0x4012e6")
   end
 end

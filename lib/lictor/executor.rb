@@ -6,8 +6,10 @@ require "tmpdir"
 module Lictor
   # The execution layer. The interface is uniform; the implementations
   # differ in how much they dare. ManualExecutor (the default) executes
-  # NOTHING - it hands off. RoninExecutor runs exploits from the
-  # operator's ronin repos, discovered at runtime, never invented.
+  # NOTHING - it hands off. RoninExecutor is the opt-in reference
+  # oracle: it runs one hand-written exploit the operator NAMED from
+  # their own external ronin repo. It never picks an exploit for a
+  # decided technique (AGENTS rules 4 and 5).
   class ExecutorError < StandardError; end
 
   module Executor
@@ -16,8 +18,13 @@ module Lictor
     def resolve(kind)
       case kind
       when :manual, "manual" then ManualExecutor.new
-      when :ronin, "ronin" then RoninExecutor.new
-      else raise ExecutorError, "unknown executor #{kind.inspect} (manual|ronin)"
+      # the CLI path validates the name EXACTLY against the installed
+      # repos (the reference oracle)
+      when :ronin, "ronin" then RoninExecutor.new(reference_oracle: true)
+      # the builder-delivered executor: assembles from facts, delivers
+      # over the Tube, reads the flag - the loop closed without ronin
+      when :builder, "builder" then BuilderExecutor.new
+      else raise ExecutorError, "unknown executor #{kind.inspect} (manual|ronin|builder)"
       end
     end
   end
@@ -25,7 +32,7 @@ module Lictor
   # The default: augure decided, lictor prints, a human runs.
   class ManualExecutor
     def execute(target:, technique:, recipe:, exploit_name: nil, payload: nil, timeout: nil, flag_regex: nil,
-      params: nil)
+      params: nil, facts: nil, binary: nil, packs: nil, build_constraints: nil, out: nil)
       {
         executed: false,
         success: nil,
@@ -34,9 +41,13 @@ module Lictor
     end
   end
 
-  # Runs an exploit from the operator's installed ronin repos. The
-  # exploit NAME must come from discovery (ronin-exploits list) - a
-  # fabricated name is an ExecutorError. The ronin subprocess runs
+  # Runs ONE exploit the operator named, from their installed ronin
+  # repos (external to lictor). There is no discovery by technique: the
+  # old substring match (`name.include?(technique)`) let a run pick a
+  # hand-written per-target exploit whose file name happened to carry
+  # the technique - lictor graded on craft it must neither select nor
+  # ship. With reference_oracle: true the name is checked EXACTLY
+  # against `ronin-exploits list`. The ronin subprocess runs
   # OUTSIDE the caller's bundle (RUBYOPT stripped): the operator
   # installs ronin-exploits globally (gem install, the lab setup does
   # it) - the executor does not drag the arsenal into its own bundle.
@@ -60,7 +71,7 @@ module Lictor
     }.freeze
 
     # The watchdog caps. SOFT: a runner producing NO output for this
-    # many seconds is hung (the exact MR6-bench hang: a menu reader
+    # many seconds is hung (the measured hang: a menu reader
     # waiting on a banner the target never prints) - kill it. An
     # exploit that keeps producing output lives and gets the hard cap
     # instead. HARD: the wall-clock cap kills a chatty runner that
@@ -70,54 +81,72 @@ module Lictor
     SOFT_TIMEOUT = 30
     HARD_TIMEOUT = 120
 
-    def initialize(runner: "ronin-exploits", soft_timeout: SOFT_TIMEOUT)
+    def initialize(runner: "ronin-exploits", soft_timeout: SOFT_TIMEOUT, reference_oracle: false)
       @runner = runner
       @soft_timeout = soft_timeout
+      @reference_oracle = reference_oracle
     end
 
-    # The exploits available in the operator's repos, matched to the
-    # decided technique by the naming convention
-    # `<name>_<technique>_<nnn>` (ronin-exploits list shows names only).
-    def discover(technique)
+    # The exploit names installed in the operator's repos (names only).
+    def available
       out, _err, status = Open3.capture3(CLEAN_ENV, @runner, "list", unsetenv_others: true)
       raise ExecutorError, "ronin-exploits list failed" unless status.success?
 
-      out.lines.filter_map do |line|
-        name = line.strip
-        name if name.include?(technique)
-      end
+      out.lines.map(&:strip).reject(&:empty?)
     end
 
     def execute(target:, technique:, recipe:, exploit_name: nil, payload: nil, timeout: nil, flag_regex: nil,
-      params: nil)
-      exploit_name ||= discover(technique).first
+      params: nil, facts: nil, binary: nil, packs: nil, build_constraints: nil, out: nil)
+      # no name, no run: the technique never selects an exploit
       unless exploit_name
         return {executed: false, success: nil,
-                note: "no #{technique} exploit in your repos (ronin-exploits list)"}
+                note: "ronin is an opt-in reference oracle: name the exploit (--ronin-exploit NAME); " \
+                      "no exploit is picked for #{technique}"}
+      end
+      # the reference oracle: the EXACT name, never a substring
+      if @reference_oracle && !available.include?(exploit_name)
+        return {executed: false, success: nil,
+                note: "no exploit named exactly #{exploit_name.inspect} in your repos (ronin-exploits list)"}
       end
 
       host, port = target.split(":", 2)
       args = ["run", exploit_name, "--param", "host=#{host || target}"]
       args += ["--param", "port=#{port}"] if port
       args += ["--param", "payload_file=#{File.expand_path(payload)}"] if payload
-      # The measured constants an exploit declares beyond host/port/payload:
-      # the run layer derives them from the fact store (win_addr from the
-      # measured win symbol, for the uaf class). An exploit that declares
+      # The measured constants an exploit declares beyond host/port/payload,
+      # supplied by the operator (--param k=v). An exploit that declares
       # no such param refuses it - ronin errors loudly, the trail shows it.
       args += params.flat_map { |k, v| ["--param", "#{k}=#{v}"] } if params
       # A neutral cwd: a Gemfile in the working directory pulls the
       # subprocess back into a bundle context where ronin-exploits
       # "is not included in the bundle".
-      out, timed_out, status = nil
+      output, timed_out, status = nil
       Dir.chdir(Dir.tmpdir) do
-        out, timed_out, status = run_with_watchdog(args, hard_timeout: timeout || HARD_TIMEOUT)
+        output, timed_out, status = run_with_watchdog(args, hard_timeout: timeout || HARD_TIMEOUT)
+      end
+      # An exploit that declares no payload_file param refuses it
+      # INSTANTLY ("[!] unknown param: :payload_file") - a refusal, not
+      # a failure. Retry once without the param, and the FINAL result
+      # (flag, exit code, AND the second run's timeout) reflects the
+      # run that actually happened (measured: an exploit hung on the retry
+      # and the rep trail showed timeout=nil while the runner was
+      # killed hung).
+      if !timed_out && status && !status.success? && payload &&
+          output.include?("[!] unknown param: :payload_file")
+        i = args.index { |a| a.start_with?("payload_file=") }
+        retry_args = args.dup
+        retry_args.delete_at(i) # the payload_file value
+        retry_args.delete_at(i - 1) # its --param flag
+        Dir.chdir(Dir.tmpdir) do
+          output, timed_out, status = run_with_watchdog(retry_args, hard_timeout: timeout || HARD_TIMEOUT)
+        end
       end
       # A timeout is an outcome, not a crash: the trail shows the
       # attempt as "hung and killed" (timeout: true), the budget counts
       # it, the run moves on to the next technique.
       if timed_out
         return {executed: true, success: false, exploit: exploit_name,
-                output: out, timeout: true}
+                output: output, timeout: true}
       end
       # Success semantics: the flag in the OUTPUT is the truth the
       # operator cares about; the exit code lies both ways (a polite
@@ -125,10 +154,10 @@ module Lictor
       # non-zero after landing the flag). Without a flag regex the exit
       # code stays the oracle - the honest, weaker fallback.
       if flag_regex
-        flag = out[/#{flag_regex}/]
-        {executed: true, success: !flag.nil?, exploit: exploit_name, output: out, flag: flag}
+        flag = output[/#{flag_regex}/]
+        {executed: true, success: !flag.nil?, exploit: exploit_name, output: output, flag: flag}
       else
-        {executed: true, success: status.success?, exploit: exploit_name, output: out}
+        {executed: true, success: status.success?, exploit: exploit_name, output: output}
       end
     end
 

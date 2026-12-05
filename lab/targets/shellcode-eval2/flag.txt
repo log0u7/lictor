@@ -1,1 +1,0 @@
-FLAG{mr6_shellcode_eval2_exec}

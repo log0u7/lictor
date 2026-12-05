@@ -234,6 +234,34 @@ RSpec.describe "lictor run auto-scaffold via the CLI" do
   end
 end
 
+RSpec.describe "lictor run: ronin is an opt-in oracle" do
+  let(:exe) { File.expand_path("../bin/lictor", __dir__) }
+  let(:dir) { Dir.mktmpdir }
+
+  it "--executor ronin without --ronin-exploit runs nothing and says so" do
+    facts = File.join(dir, "target.facts")
+    File.write(facts, "nx(\"true\").\npie(\"false\").\ncanary(\"false\").\n" \
+      "win_symbol(\"win\", 4196182).\ntarget_function(\"true\").\nvuln_hint(\"unsafe_func:gets\").\n")
+    out, err, status = Open3.capture3(exe, "run", "127.0.0.1:9", "--facts", facts,
+      "--executor", "ronin", "-t", File.join(dir, "t.jsonl"), chdir: dir)
+    expect(status.exitstatus).to eq(0), err[0, 200]
+    expect(err).to include("--ronin-exploit NAME")
+    expect(out).to include("status:  handoff")
+    trail = File.join(dir, "t.jsonl")
+    expect(File.exist?(trail) ? File.read(trail) : "").not_to include('"type":"outcome"')
+  end
+
+  it "the default executor is the manual handoff" do
+    facts = File.join(dir, "target.facts")
+    File.write(facts, "nx(\"true\").\npie(\"false\").\ncanary(\"false\").\n" \
+      "win_symbol(\"win\", 4196182).\ntarget_function(\"true\").\nvuln_hint(\"unsafe_func:gets\").\n")
+    out, _err, status = Open3.capture3(exe, "run", "127.0.0.1:9", "--facts", facts,
+      "-t", File.join(dir, "t.jsonl"), chdir: dir)
+    expect(status.exitstatus).to eq(0)
+    expect(out).to include("status:  handoff")
+  end
+end
+
 RSpec.describe "the fact write-back" do
   let(:dir) { Dir.mktmpdir }
   let(:trail) { File.join(dir, "t.jsonl") }

@@ -20,8 +20,8 @@
 #   win              - the win_symbol address
 #   leak:NAME        - a leaked_address(name) fact (harvest/banner)
 #   sym:NAME         - a sym_addr(name) fact (a DEFINED symbol of a
-#                      non-PIE module: the announced-nothing twin's
-#                      stage function, argument string, buffer)
+#                      non-PIE module: a stage function, argument
+#                      string, buffer the profiler measured)
 #   const:N          - the literal N (a syscall number, an offset)
 #
 # One technique may ship several shapes: replace `layout:` with
@@ -60,13 +60,10 @@ banner_leak:
 # the payload. The static stage is the leak (the buffer's argument
 # index comes off the frame, fact fmt_offset); the write stage derives
 # its targets from that leak at runtime (the exploit's job, not a
-# static byte layout).
+# static byte layout). There is deliberately NO fmtstr_write layout
+# here: a write stage has no honest static shape, so a build decision
+# for it reports "not buildable" rather than aliasing the leak.
 fmtstr_leak:
-  arch: any
-  layout:
-    - [fmtstr_leak, fmt_offset]
-
-fmtstr_write:
   arch: any
   layout:
     - [fmtstr_leak, fmt_offset]
@@ -76,20 +73,11 @@ ret2plt:
     - [padding, measured_offset]
     - [chain, "gadget:pop_rdi_ret", "got_addr:puts", "plt_addr:puts"]
 
-ret2plt_leak:
-  arch: any
-  # the leak-first stage: puts@plt prints a GOT/.bss slot's raw bytes
-  # (the libc or heap address rides out) - the exploit derives the
-  # strike from the leak and finishes the job itself
-  layout:
-    - [padding, measured_offset]
-    - [chain, "gadget:pop_rdi_ret", "got_addr:puts", "plt_addr:puts"]
-
 ret2libc:
   arch: any
   variants:
     # the strike: the full system("/bin/sh") chain - it needs the
-    # leak facts the exploit's leak round (or a harvest) supplies
+    # leak facts a leak round (or a harvest) supplies
     - name: strike
       layout:
         - [padding, measured_offset]

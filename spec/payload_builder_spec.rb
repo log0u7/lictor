@@ -121,6 +121,37 @@ RSpec.describe Lictor::PayloadBuilder do
       described_class.build(binary: binary, facts: "nx(\"true\").\n", technique: "heap_tcache", out: out)
     end.to raise_error(Lictor::PayloadBuilder::BuildError, /layout/)
   end
+
+  it "walks past the variant that needs the measured offset when none is measurable" do
+    # measured: the orw pack's rop variant demanded the measured
+    # offset and the hard error killed the WHOLE build, even though the
+    # pack's raw shape needs no offset at all. The requirement is
+    # per-variant: the walk keeps the offset-free variants.
+    bin = ProfilerBinaryBuilder.local_symbols # no unsafe call: nothing to measure
+    packs = [double(build: {"technique" => "offset_probe",
+                            "variants" => [
+                              {"name" => "aimed", "layout" => [%w[padding measured_offset], %w[qword win]]},
+                              {"name" => "raw", "layout" => [%w[qword win]]}
+                            ]})]
+    result = described_class.build(binary: bin, facts: "win_symbol(\"win\", 4196160).\n",
+      technique: "offset_probe", out: out, packs: packs)
+    expect(result[:variant]).to eq("raw")
+    expect(result[:offset]).to be_nil
+    expect(File.binread(out)).to eq([4_196_160].pack("Q<"))
+  end
+
+  it "still refuses loudly when every variant needs the unmeasurable offset" do
+    bin = ProfilerBinaryBuilder.local_symbols
+    packs = [double(build: {"technique" => "offset_probe",
+                            "variants" => [
+                              {"name" => "aimed_a", "layout" => [%w[padding measured_offset], %w[qword win]]},
+                              {"name" => "aimed_b", "layout" => [%w[padding measured_offset], %w[qword win]]}
+                            ]})]
+    expect do
+      described_class.build(binary: bin, facts: "win_symbol(\"win\", 4196160).\n",
+        technique: "offset_probe", out: out, packs: packs)
+    end.to raise_error(Lictor::PayloadBuilder::BuildError, /no measured offset/)
+  end
 end
 
 RSpec.describe "the leaked-address slot" do
@@ -194,6 +225,26 @@ RSpec.describe "the pack build: section" do
     # the dword slot is 4 bytes wide even on x64 (the width per slot)
     expect(File.binread(out)).to eq(("A" * 16).b + [4_196_182].pack("L<"))
   end
+
+  it "truncates the word slot to the low 16 bits (the PIE page hop)" do
+    out = File.join(dir, "w.bin")
+    facts = "nx(\"true\").\npie(\"true\").\nwin_symbol(\"win\", 4196182).\n"
+    pack = Augure::Pack.load_hash(
+      "technique" => "fancy_hop", "author" => "spec", "source" => "https://example.com",
+      "rules" => [{"id" => "app_fancy", "head" => %w[applicable fancy_hop],
+                   "conditions" => [%w[fact target_function true]]}],
+      "kb" => [{"id" => "f1", "description" => "f", "success_rate" => 0.5}],
+      "mcts" => {"requires" => [], "provides" => %w[shell], "terminal" => true, "success" => 0.5},
+      "priors" => [1, 1],
+      "build" => {"technique" => "fancy_hop",
+                  "layout" => [["padding"], %w[word win]]}
+    )
+    Lictor::PayloadBuilder.build(binary: binary, facts: facts,
+      technique: "fancy_hop", out: out, packs: [pack])
+    # the word slot is 2 bytes wide: the low 16 bits only (the saved
+    # RIP's high bytes stay original - the page hop)
+    expect(File.binread(out)).to eq(("A" * 16).b + [4_196_182].pack("S<"))
+  end
 end
 
 RSpec.describe Lictor::PayloadBuilder, "the chain slot" do
@@ -236,6 +287,94 @@ RSpec.describe Lictor::PayloadBuilder, "the chain slot" do
     expect do
       described_class.build(binary: binary, facts: facts, technique: "ret2plt", out: out)
     end.to raise_error(Lictor::PayloadBuilder::BuildError, /pop_rdi_ret/)
+  end
+end
+
+RSpec.describe Lictor::PayloadBuilder, "the NUL-terminated channel" do
+  let(:dir) { Dir.mktmpdir }
+  let(:binary) { ProfilerBinaryBuilder.vulnerable }
+  let(:out) { File.join(dir, "p.bin") }
+
+  # the strcpy channel stops at the first NUL: a chain qword carrying a
+  # NUL byte truncates the copy BEFORE the rest of the chain lands -
+  # the middle qwords must ride NUL-free, the last may be partial (the
+  # stack keeps the high bytes). The bounded channels (read/fgets/...)
+  # copy the exact count: NULs ride whole.
+  it "refuses a chain whose middle qword carries a NUL on a strcpy channel" do
+    # the first qword rides NUL-free (the copy continues into the rest
+    # of the chain), so the error names the middle qword
+    facts = "sink(\"strcpy\").\nnx(\"true\").\npie(\"false\").\n" \
+            "gadget(\"pop_rdi_ret\", 4702111234474983745).\n" \
+            "plt_addr(\"puts\", 4196104).\ngot_addr(\"puts\", 4196112).\n"
+    expect do
+      described_class.build(binary: binary, facts: facts, technique: "ret2plt", out: out)
+    end.to raise_error(Lictor::PayloadBuilder::BuildError,
+      /got_addr:puts.*NUL.*strcpy.*stops the copy/m)
+  end
+
+  it "builds the same chain on a bounded channel: NULs ride the copy" do
+    facts = "sink(\"read\").\nnx(\"true\").\npie(\"false\").\n" \
+            "gadget(\"pop_rdi_ret\", 4196100).\n" \
+            "plt_addr(\"puts\", 4196104).\ngot_addr(\"puts\", 4196112).\n"
+    result = described_class.build(binary: binary, facts: facts, technique: "ret2plt", out: out)
+    expect(File.binread(out)).to eq(("A" * 16).b + [4_196_100, 4_196_112, 4_196_104].pack("Q<*"))
+    expect(result[:ret_source]).to include("gadget:pop_rdi_ret")
+  end
+
+  it "lets the last chain qword ride partial: the stack keeps the high bytes" do
+    # the last qword is the final return address: its trailing NULs are
+    # the stack's own bytes - the copy may stop there, nothing follows.
+    # the first qword must ride NUL-free: the copy continues into the
+    # next qword, so the synthetic address is 0x41-filled (no NUL)
+    facts = "sink(\"strcpy\").\nnx(\"true\").\npie(\"false\").\n" \
+            "gadget(\"pop_rdi_ret\", 4702111234474983745).\n" \
+            "plt_addr(\"puts\", 4196104).\n"
+    pack = Augure::Pack.load_hash(
+      "technique" => "last_qword_probe", "author" => "spec", "source" => "https://example.com",
+      "rules" => [{"id" => "app_lqp", "head" => %w[applicable last_qword_probe],
+                   "conditions" => [%w[fact nx true]]}],
+      "kb" => [{"id" => "l1", "description" => "l", "success_rate" => 0.5}],
+      "mcts" => {"requires" => [], "provides" => %w[shell], "terminal" => true, "success" => 0.5},
+      "priors" => [1, 1],
+      "build" => {"technique" => "last_qword_probe",
+                  "layout" => [["padding"], ["chain", "gadget:pop_rdi_ret", "plt_addr:puts"]]}
+    )
+    result = described_class.build(binary: binary, facts: facts, technique: "last_qword_probe",
+      out: out, packs: [pack])
+    expect(File.binread(out)).to eq(("A" * 16).b + [4_702_111_234_474_983_745, 4_196_104].pack("Q<*"))
+    expect(result[:ret_source]).to include("gadget:pop_rdi_ret")
+  end
+
+  it "refuses a last chain qword whose NUL is not at the top" do
+    # 0x40001234: a NUL at byte 2, followed by 0x40 - the partial
+    # overwrite would land 0x401234, not the intended value. the first
+    # qword rides NUL-free so the error names the last qword
+    facts = "sink(\"strcpy\").\nnx(\"true\").\npie(\"false\").\n" \
+            "gadget(\"pop_rdi_ret\", 4702111234474983745).\n" \
+            "plt_addr(\"puts\", 4196104).\n"
+    pack = Augure::Pack.load_hash(
+      "technique" => "mid_nul_probe", "author" => "spec", "source" => "https://example.com",
+      "rules" => [{"id" => "app_mnp", "head" => %w[applicable mid_nul_probe],
+                   "conditions" => [%w[fact nx true]]}],
+      "kb" => [{"id" => "m1", "description" => "m", "success_rate" => 0.5}],
+      "mcts" => {"requires" => [], "provides" => %w[shell], "terminal" => true, "success" => 0.5},
+      "priors" => [1, 1],
+      "build" => {"technique" => "mid_nul_probe",
+                  "layout" => [["padding"], ["chain", "gadget:pop_rdi_ret", "const:1073747252"]]}
+    )
+    expect do
+      described_class.build(binary: binary, facts: facts, technique: "mid_nul_probe",
+        out: out, packs: [pack])
+    end.to raise_error(Lictor::PayloadBuilder::BuildError, /const:1073747252.*NUL/m)
+  end
+
+  it "leaves the chains unchecked when the facts carry no sink" do
+    # the old contracts: the facts do not name the channel, the builder
+    # builds (the sink fact is the profiler's emission, not the builder's guess)
+    facts = "nx(\"true\").\npie(\"false\").\ngadget(\"pop_rdi_ret\", 4196100).\n" \
+            "plt_addr(\"puts\", 4196104).\ngot_addr(\"puts\", 4196112).\n"
+    described_class.build(binary: binary, facts: facts, technique: "ret2plt", out: out)
+    expect(File.binread(out)).to eq(("A" * 16).b + [4_196_100, 4_196_112, 4_196_104].pack("Q<*"))
   end
 end
 
@@ -326,7 +465,7 @@ RSpec.describe Lictor::PayloadBuilder, "the sym:NAME reference" do
   let(:dir) { Dir.mktmpdir }
   let(:binary) { ProfilerBinaryBuilder.vulnerable }
 
-  it "resolves a static twin's stage function from its sym_addr fact" do
+  it "resolves a static stage function from its sym_addr fact" do
     out = File.join(dir, "p.bin")
     facts = "nx(\"true\").\npie(\"false\").\nsym_addr(\"vault_arm\", 4199099).\n"
     pack = Augure::Pack.load_hash(
@@ -385,7 +524,7 @@ RSpec.describe Lictor::PayloadBuilder, "the layout variants walk" do
     out = File.join(dir, "p.bin")
     facts = "nx(\"true\").\npie(\"false\").\n" \
             "gadget(\"pop_rdi_rsi_rdx_ret\", 4198998).\nsym_addr(\"vault_arm\", 4199099).\n"
-    pack = variant_pack("twin_probe", [
+    pack = variant_pack("variant_probe", [
       {"name" => "plt_csu",
        "layout" => [["padding"], ["chain", "gadget:pop_rdi_ret", "plt_addr:callme_one"]]},
       {"name" => "static_stages",
@@ -393,7 +532,7 @@ RSpec.describe Lictor::PayloadBuilder, "the layout variants walk" do
          ["chain", "gadget:pop_rdi_rsi_rdx_ret", "sym:vault_arm", "const:41"]]}
     ])
     result = described_class.build(binary: binary, facts: facts,
-      technique: "twin_probe", out: out, packs: [pack])
+      technique: "variant_probe", out: out, packs: [pack])
     expect(result[:variant]).to eq("static_stages")
     expect(File.binread(out)).to eq(("A" * 16).b + [4_198_998, 4_199_099, 41].pack("Q<*"))
   end
@@ -401,7 +540,7 @@ RSpec.describe Lictor::PayloadBuilder, "the layout variants walk" do
   it "names every variant and its reason when none matches the facts" do
     out = File.join(dir, "p.bin")
     facts = "nx(\"true\").\npie(\"false\").\nwin_symbol(\"win\", 4196182).\n"
-    pack = variant_pack("twin_probe", [
+    pack = variant_pack("variant_probe", [
       {"name" => "plt_csu",
        "layout" => [["padding"], ["chain", "gadget:pop_rdi_ret", "plt_addr:callme_one"]]},
       {"name" => "static_stages",
@@ -409,7 +548,7 @@ RSpec.describe Lictor::PayloadBuilder, "the layout variants walk" do
     ])
     expect do
       described_class.build(binary: binary, facts: facts,
-        technique: "twin_probe", out: out, packs: [pack])
+        technique: "variant_probe", out: out, packs: [pack])
     end.to raise_error(Lictor::PayloadBuilder::BuildError,
       /plt_csu: .*pop_rdi_ret.*static_stages: .*pop_rdi_rsi_rdx_ret/m)
   end

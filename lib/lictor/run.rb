@@ -19,7 +19,8 @@ module Lictor
 
     def run(target:, facts:, trail:, executor: nil, max_attempts: 3,
       seed: nil, priors: nil, packs: nil, payload: nil, binary: nil, repo_dir: nil,
-      flag_regex: nil, manifest_path: nil, resume: nil, technique: nil)
+      flag_regex: nil, manifest_path: nil, resume: nil, technique: nil,
+      params: nil, ronin_exploit: nil)
       executor ||= ManualExecutor.new
       attempts = []
       leaks = {}
@@ -94,20 +95,22 @@ module Lictor
         technique = decision[:selected]
         break if technique.nil?
 
-        # The one measured constant the uaf class needs beyond
-        # host/port: the win symbol address. The fact store measured it
-        # on the no-PIE binaries (win_symbol("win", 4198886)); the PIE
-        # twins leak it in their banner instead, so the param stays nil
-        # and the exploit reads the banner. Other techniques take no
-        # extra params.
-        params = nil
-        if technique == "uaf_tcache" && (win = facts.to_s[/win_symbol\("win",\s*(\d+)\)/, 1])
-          params = {"win_addr" => format("0x%x", win.to_i)}
-        end
-
+        # params: measured constants the OPERATOR supplies (--param
+        # k=v), forwarded verbatim to the executor. Lictor never derives
+        # them per technique or per target: a technique-specific lift
+        # (e.g. one class's win address) is a per-target craft decision
+        # that belongs to the operator or to augure, not to the loop.
+        # ronin_exploit: the EXACT exploit name for the opt-in reference
+        # oracle; nil means no ronin exploit is ever picked.
+        # the builder-delivered executor needs the build inputs too:
+        # facts (with the merged leaks), the binary, the packs and the
+        # constraints augure decided. The manual/ronin executors ignore
+        # them (uniform interface).
         result = executor.execute(target: target, technique: technique,
           recipe: decision[:recipe], payload: payload, flag_regex: flag_regex,
-          params: params)
+          params: params, exploit_name: ronin_exploit,
+          facts: facts, binary: binary, packs: packs,
+          build_constraints: decision[:build_constraints])
         # The leak capture: the service's own output hex addresses
         # become leaked_address facts for the NEXT attempt (the
         # two-steps: leak, then rebuild with the observed values). The
@@ -126,9 +129,10 @@ module Lictor
         end
 
         # The repos have no exploit for the decided technique and the
-        # binary is in hand: scaffold it (measured constants), trail it,
-        # and the NEXT attempt discovers it. The operator still reviews
-        # the file - the loop does not invent craft, it drafts it.
+        # binary is in hand: scaffold a DRAFT (measured constants) and
+        # trail it. Nothing runs it automatically: the operator reviews
+        # the file and, if they keep it, names it (--ronin-exploit) -
+        # the loop does not invent craft, it drafts it.
         scaffolded_now = false
         if !result[:executed] && binary && repo_dir && !scaffolded_techniques.include?(technique)
           require "augure-profiler" # lazy: the scaffold path loads metasm
@@ -146,9 +150,14 @@ module Lictor
         attempt = {
           technique: technique, executed: result[:executed],
           success: result[:success], exploit: result[:exploit], handoff: result[:handoff],
-          flag: result[:flag], params: result[:params],
+          flag: result[:flag], params: params,
+          # the typed reason a builder-delivered attempt did not reach
+          # the flag (constraint_violated / base_unresolved /
+          # missing_primitive / no_flag) - an observation, not a black
+          # box. nil for the manual/ronin executors.
+          reason: result[:reason],
           # the watchdog's verdict: a hung-and-killed runner is
-          # recorded, never silent (the MR6 bench measured hours of
+          # recorded, never silent (a bench measured hours of
           # trail silence from one abandoned worker)
           timeout: result[:timeout],
           # the runner's output: the oracle's search region AND the
@@ -161,7 +170,13 @@ module Lictor
         # a handoff attempt (the safe default) never attempted anything,
         # and recording it as a failure systematically downgrades the
         # decided technique for every future decision.
-        if result[:executed]
+        # ... and ALSO when a builder-delivered attempt refused or missed
+        # with a TYPED reason (executed:false but it genuinely tried):
+        # that observation round-trips into the priors (Priors.from_trail
+        # folds every outcome), downgrading a technique that cannot build
+        # or deliver here - learning, not hand-tuned priors (goal 3). A
+        # pure handoff (reason nil, nothing attempted) stays unrecorded.
+        if result[:executed] || result[:reason]
           if result[:timeout]
             # the watchdog killed the runner: the outcome says so -
             # "hung and killed" is not "ran and failed fast"
@@ -169,8 +184,8 @@ module Lictor
               success: false, executed: true, target: target, timeout: true)
           else
             trail.record(run: run_id, type: "outcome", technique: technique,
-              success: result[:success] == true, executed: true,
-              target: target)
+              success: result[:success] == true, executed: result[:executed] == true,
+              target: target, reason: result[:reason])
           end
         end
         break if result[:success] == true
@@ -178,14 +193,17 @@ module Lictor
         # Failed execution: avoid repeating the same technique with the
         # same evidence - the failed outcome feeds the priors next round.
         # A handoff also stops: the recipe is identical, nothing was
-        # attempted. But a fresh auto-scaffold CHANGED the repos: the
-        # next attempt discovers it, so the loop continues.
+        # attempted. A fresh auto-scaffold gets one more attempt (the
+        # operator-named exploit, if any, runs again with the new state).
         break unless result[:executed] || scaffolded_now
       end
 
       status = if attempts.any? && attempts.last[:success] == true
         "success"
-      elsif attempts.any? && attempts.none? { |a| a[:executed] }
+      elsif attempts.any? && attempts.none? { |a| a[:executed] } && attempts.none? { |a| a[:reason] }
+        # nothing ran AND nothing was even attempted (no typed reason):
+        # a pure handoff. A builder attempt that refused/missed carries a
+        # reason - that is not a handoff, it is an exhausted attempt.
         "handoff"
       else
         "budget-exhausted"

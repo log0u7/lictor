@@ -72,7 +72,6 @@ rejected change, never a pattern to widen.
   reward glue, benchmark telemetry exports belong in a separate
   campaign repo.
 
-
 ## Commands
 
 - Test: `bundle exec rspec` (all green required)

@@ -129,4 +129,3 @@ purple loop: the corpus flips (`augure coverage`) + the defender view
 of an attack trail (`lictor report --defender`). The blue team gets
 its scorecard; the SOC gets the timeline and the per-technique
 observables straight from the packs' `detection:` sections.
-

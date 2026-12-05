@@ -2,16 +2,22 @@
 
 require "yaml"
 
-# The held-out policy, enforced (AGENTS.md "Held-out policy"):
-# - no evaluation target name, campaign marker or oracle file is
-#   referenced by lib/, the build layouts or the specs;
-# - no exploit CODE lives in this repo: hand-written ronin exploits are
-#   the operator's, external, an opt-in reference oracle only;
-# - no lab flag value leaks into a spec (the oracle must stay blind).
+# Product-integrity guards for Lictor as an expert system. What they
+# protect is what Lictor IS and ships - NOT LLM train/test hygiene,
+# which is a training-time concern and lives in the training framework,
+# not in a deterministic builder:
+# - Lictor BUILDS from facts: no hand-written per-target exploit code
+#   lives here (ronin exploits are the operator's, external, an opt-in
+#   reference oracle), and no build layout fakes a technique it cannot
+#   build;
+# - the demo lab stays MINIMAL: no evaluation/campaign target (a name in
+#   lib/, the build layouts, bin/ or the specs, or a directory under
+#   lab/targets) and no oracle contract creeps back in, and no lab flag
+#   value leaks into a spec (the oracle must stay blind).
 #
-# A red here means held-out material came back in: remove it, do not
-# widen the patterns.
-RSpec.describe "the held-out policy (anti-contamination)" do
+# A red here means the repo grew something it must not keep: remove it,
+# do not widen the patterns.
+RSpec.describe "Lictor product integrity (builds from facts, minimal demo lab)" do
   root = File.expand_path("..", __dir__)
   files = ->(glob) { Dir.glob(File.join(root, glob)).select { |f| File.file?(f) } }
   rel = ->(f) { f.delete_prefix("#{root}/") }

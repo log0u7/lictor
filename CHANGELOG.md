@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- packaging: release-ready gemspec (source/changelog/bug-tracker URIs, `rubygems_mfa_required`, bounded `augure`/`augure-profiler ~> 0.3` deps - `augure-profiler` was used at runtime but undeclared - and a files list that ships lib, its data, the user docs and the executable only). `lictor --version` now prints the version. `spec/packaging_spec.rb` pins the gemspec and smoke-runs the executable.
+- tools: `tools/delivery_rate.rb` + generated `docs/delivery-rate.md` - per-family build/delivery rate over the SYNTHETIC services (a coverage measure on in-sample targets, not an accuracy estimate; unwired families reported as not built). `spec/delivery_rate_spec.rb` keeps the report honest.
 - builder: new `sigframe` layout slot (`[sigframe, "rip=REF", "rax=const:N", ...]`) forges the SROP sigreturn frame via `SropFrame` from facts (x86-64 only; a missing source fact is a loud `BuildError`). `PayloadBuilder.build` now also returns `words` (every resolved address-like word).
 - executor (L4a): the builder-delivered executor delivers the srop / callme / ret2csu families from the pack layout + facts. Constraints are applied to EVERY resolved word (not just the first); `leak:NAME` refs inside a `sigframe` register are computed base+offset; libc targets anchor on `libc_offset` facts when the glibc minor is unambiguous (`glibc_minor` fact or a single row), never a guess. Specs: synthetic callme / ret2csu / srop (non-PIE + PIE leak) servers land a flag end-to-end; a scripted stub covers libc_offset anchoring.
 

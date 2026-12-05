@@ -17,6 +17,7 @@ require_relative "../lib/lictor"
 # Config first (lictor.yml in CWD), flags override it.
 options = Lictor::Config.load
 parser = OptionParser.new do |opts|
+  opts.version = Lictor::VERSION
   opts.banner = <<~USAGE
 
     Usage: lictor <command> [options]

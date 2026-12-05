@@ -39,6 +39,29 @@ RSpec.describe Lictor::PayloadBuilder do
     expect(result[:ret_source]).to include("sym_addr:sigreturn_gadget+7")
   end
 
+  it "assembles a sigframe slot: the forged frame from REG=REF facts, words exposed" do
+    facts = "gadget(\"sigreturn\", 4198846).\ngadget(\"syscall\", 4198900).\nsym_addr(\"buf\", 6299648).\n"
+    result = described_class.build(binary: binary, facts: facts, technique: "srop_probe",
+      out: out, packs: [double(build: {"technique" => "srop_probe",
+                                       "layout" => [%w[chain gadget:sigreturn],
+                                         ["sigframe", "rip=gadget:syscall", "rax=const:59", "rdi=sym:buf"]]})])
+    body = File.binread(out)
+    expect(body.bytesize).to eq(8 + 248)
+    frame = body[8..].unpack("Q<*")
+    expect(frame[Lictor::SropFrame::INDEX[:rip]]).to eq(4_198_900)
+    expect(frame[Lictor::SropFrame::INDEX[:rax]]).to eq(59)
+    expect(frame[Lictor::SropFrame::INDEX[:rdi]]).to eq(6_299_648)
+    expect(result[:words]).to eq([4_198_846, 4_198_900, 59, 6_299_648])
+  end
+
+  it "refuses a sigframe whose register source fact is missing (loud, never a guess)" do
+    expect {
+      described_class.build(binary: binary, facts: "gadget(\"syscall\", 1).\n", technique: "srop_probe",
+        out: out, packs: [double(build: {"technique" => "srop_probe",
+                                         "layout" => [["sigframe", "rip=gadget:syscall", "rdi=sym:buf"]]})])
+    }.to raise_error(Lictor::PayloadBuilder::BuildError, /sym_addr\("buf"\)/)
+  end
+
   it "resolves gadget:TYPE+offset: the syscall tail behind the matched bytes" do
     facts = "gadget(\"sigreturn\", 4198846).\n"
     result = described_class.build(binary: binary, facts: facts, technique: "srop_probe",

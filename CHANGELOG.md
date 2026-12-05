@@ -23,6 +23,11 @@ hand-written per-target exploit, no ronin in the loop.
   facts (`base = leaked - sym_addr`, `target = base + sym_addr`), never
   a per-target constant. Single-connection leak->compute->strike for a
   PIE target, driven by `sym_addr` facts and the volunteered leak.
+- constraints: `ConstraintCheck.from_decision(decision, technique:)` now
+  reads the technique's CONTRACT §2 list from augure's
+  `decision[:candidates]` (`{technique:, constraints:}`); the legacy
+  `build_constraints` hash translation is removed. Run resolves the list
+  and passes `constraints:` to the executors; `plan`/handoff print it.
 - constraints: `Lictor::ConstraintCheck` applies augure's decision
   constraints on the concrete payload before delivery, reusing
   `CONTRACT-constraints.md`'s vocabulary verbatim (`nul_free`,

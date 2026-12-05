@@ -59,17 +59,28 @@ RSpec.describe Lictor::ConstraintCheck do
     expect(described_class.check(constraints: c, context: {length: 300})[:ok]).to be(false)
   end
 
-  it "translates the legacy build_constraints hash to §2 nul_free objects" do
-    list = described_class.from_decision({build_constraints: {"nul_free" => {"because" => ['sink("strcpy")']}}})
-    expect(list.first["kind"]).to eq("nul_free")
-    # pinned to the payload's address words (context) - a NUL ret word is refused
-    v = described_class.check(constraints: list, context: {words: [0x401100]})
-    expect(v[:ok]).to be(false)
+  it "reads the chosen technique's constraints from decision[:candidates]" do
+    decision = {candidates: [
+      {technique: "got_overwrite", constraints: [{"kind" => "nul_free", "slot" => "ret", "width" => 8}]},
+      {technique: "ret2func", constraints: [{"kind" => "alignment", "addr" => 0x4018, "modulus" => 16}]}
+    ]}
+    list = described_class.from_decision(decision, technique: "ret2func")
+    expect(list.map { |c| c["kind"] }).to eq(["alignment"])
+    expect(described_class.check(constraints: list)[:ok]).to be(false)
+    nul = described_class.from_decision(decision, technique: "got_overwrite")
+    expect(described_class.check(constraints: nul, context: {words: [0x401100]})[:ok]).to be(false)
   end
 
-  it "reads an explicit per-candidate constraints list (the decision@2 surface)" do
-    decision = {constraints: {"ret2func" => [{"kind" => "alignment", "addr" => 0x4018, "modulus" => 16}]}}
-    list = described_class.from_decision(decision, technique: "ret2func")
-    expect(described_class.check(constraints: list)[:ok]).to be(false)
+  it "accepts string keys and returns [] for an unknown technique or a missing surface" do
+    decision = {"candidates" => [{"technique" => "ret2func", "constraints" => [{"kind" => "nul_free"}]}]}
+    expect(described_class.from_decision(decision, technique: :ret2func).size).to eq(1)
+    expect(described_class.from_decision(decision, technique: "nope")).to eq([])
+    expect(described_class.from_decision({}, technique: "ret2func")).to eq([])
+    expect(described_class.from_decision(nil, technique: "ret2func")).to eq([])
+  end
+
+  it "no longer consumes the legacy build_constraints hash" do
+    decision = {build_constraints: {"nul_free" => {"because" => ['sink("strcpy")']}}}
+    expect(described_class.from_decision(decision, technique: "ret2func")).to eq([])
   end
 end

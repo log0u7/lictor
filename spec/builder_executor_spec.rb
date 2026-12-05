@@ -46,7 +46,7 @@ RSpec.describe Lictor::BuilderExecutor do
       # truncate the overwrite - refuse before delivering
       result = exec.execute(target: "127.0.0.1:#{@port}", technique: "ret2func",
         facts: facts, binary: @bin, flag_regex: flag_re,
-        build_constraints: {"nul_free" => {"because" => ['sink("strcpy")']}})
+        constraints: [{"kind" => "nul_free", "slot" => "ret", "width" => 8}])
       expect(result[:executed]).to be(false)
       expect(result[:reason]).to eq(:constraint_violated)
       expect(result[:detail]).to include("nul_free")

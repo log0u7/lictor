@@ -28,26 +28,21 @@ module Lictor
 
     module_function
 
-    # Pull the §2 constraint list out of an augure decision. The contract
-    # (§6) suggests a per-candidate `constraints: [ ... ]` list; until
-    # augure emits it, the legacy `build_constraints` hash
-    # ({"nul_free" => {...}}) is translated to the §2 objects so the same
-    # checker runs either way.
+    # Pull the chosen technique's §2 constraint list out of an augure
+    # decision: decision[:candidates] is one {technique:, constraints:}
+    # entry per applicable technique (CONTRACT-constraints.md §6); the
+    # constraints are already §2 objects. Symbol or string keys. An
+    # absent surface or unknown technique yields [] (nothing imposed).
     def from_decision(decision, technique: nil)
-      return [] unless decision.is_a?(Hash)
+      return [] unless decision.is_a?(Hash) && technique
 
-      explicit = decision[:constraints] || decision["constraints"]
-      if explicit.is_a?(Hash) && technique
-        explicit = explicit[technique] || explicit[technique.to_s]
+      candidates = decision[:candidates] || decision["candidates"]
+      return [] unless candidates.is_a?(Array)
+
+      entry = candidates.find do |c|
+        c.is_a?(Hash) && (c[:technique] || c["technique"]).to_s == technique.to_s
       end
-      return Array(explicit) if explicit
-
-      legacy = decision[:build_constraints] || decision["build_constraints"]
-      return [] unless legacy.is_a?(Hash)
-
-      # {"nul_free" => {"because" => [...]}} -> a symbolic nul_free the
-      # builder pins to each of its payload words (context).
-      legacy.keys.map { |kind| {"kind" => kind.to_s, "slot" => "payload", "symbolic" => true} }
+      Array(entry && (entry[:constraints] || entry["constraints"]))
     end
 
     # @param constraints [Array<Hash>] §2 objects

@@ -41,11 +41,12 @@ module Lictor
 
     # The executor interface (uniform with Manual/Ronin), plus the build
     # inputs the Run loop forwards: facts, binary, packs,
-    # build_constraints (augure's decision). payload: a pre-built file
-    # delivered as-is (skips the build).
+    # constraints (the chosen technique's CONTRACT §2 list, resolved by
+    # the caller from augure's decision[:candidates]). payload: a
+    # pre-built file delivered as-is (skips the build).
     def execute(target:, technique:, recipe: nil, exploit_name: nil, payload: nil,
       timeout: 5, flag_regex: nil, params: nil, facts: nil, binary: nil,
-      packs: nil, build_constraints: nil, out: nil)
+      packs: nil, constraints: nil, out: nil)
       host, port = target.split(":", 2)
       return missing("no host:port target") unless host && port
 
@@ -55,7 +56,7 @@ module Lictor
       stage = Stage.tcp(host, port, timeout: timeout)
       begin
         deliver(stage: stage, technique: technique, facts: facts_obj, binary: binary,
-          packs: packs, build_constraints: build_constraints, flag_regex: flag_regex,
+          packs: packs, constraints: constraints, flag_regex: flag_regex,
           payload: payload, out: out)
       rescue TubeError => e
         fail_with(technique, :missing_primitive, "the transport failed: #{e.message}")
@@ -66,7 +67,7 @@ module Lictor
 
     private
 
-    def deliver(stage:, technique:, facts:, binary:, packs:, build_constraints:, flag_regex:, payload:, out:)
+    def deliver(stage:, technique:, facts:, binary:, packs:, constraints:, flag_regex:, payload:, out:)
       # the greeting may already carry a volunteered leak (a service
       # that prints its own addresses on connect)
       greeting = stage.recv
@@ -95,11 +96,7 @@ module Lictor
       # (CONTRACT-constraints.md §6): the SMT proof is augure's; lictor
       # re-runs the same checks over its assembled bytes and keeps the
       # honesty labels (arithmetic-only, never proven - no solver here).
-      constraints = ConstraintCheck.from_decision(
-        {build_constraints: build_constraints, constraints: (build_constraints.is_a?(Array) ? build_constraints : nil)},
-        technique: technique
-      )
-      verdict = ConstraintCheck.check(constraints: constraints,
+      verdict = ConstraintCheck.check(constraints: Array(constraints),
         context: {word: build[:ret], value: build[:ret], addr: build[:ret],
                   words: [build[:ret]].compact, length: bytes.bytesize})
       unless verdict[:ok]

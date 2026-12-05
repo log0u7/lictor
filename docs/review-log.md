@@ -22,7 +22,7 @@ Checks:
   placeholders, not an exploit for any binary).
 - No file under `lib/`, `bin/` or `mcp_server/lib` requires
   `ronin/exploits/exploit` or defines an `Exploit` subclass.
-  `spec/anti_contamination_spec.rb` enforces this repo-wide and stays
+  `spec/product_integrity_spec.rb` enforces this repo-wide and stays
   green.
 - `lib/config/build_layouts.yml` holds slot sequences (data): padding,
   win/gadget/leak references, chains of `gadget:`/`plt_addr:`/`sym:`
@@ -92,7 +92,7 @@ Result: confirmed in code; one stale doc corrected.
   `FLAG{synthetic_*}` literals. Other specs use scripted stubs
   (`FLAG{stub_libc}`, `FLAG{the_flag}`) or a file the spec writes itself
   (`FLAG{orw_slot}`). Fixtures are an nmap XML sample and a facts file.
-- No spec reads `lab/targets`. `spec/anti_contamination_spec.rb`
+- No spec reads `lab/targets`. `spec/product_integrity_spec.rb`
   asserts that no lab flag value appears in a spec and that no
   eval/held-out/campaign name or oracle contract exists in `lib/`, `bin/`
   or the specs.

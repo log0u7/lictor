@@ -132,7 +132,21 @@ RSpec.describe "the executor watchdog" do
       exploit_name: "whatever", timeout: 1)
     expect(result[:timeout]).to be true
     child_pid = File.read("#{spawner}.pid").to_i
-    expect { Process.kill(0, child_pid) }.to raise_error(Errno::ESRCH)
+    expect(child_pid).to be > 0
+    # The backgrounded grandchild is reparented to init and reaped
+    # asynchronously, so its pid can linger briefly after execute returns.
+    # Poll (bounded) for it to disappear rather than checking once.
+    gone = false
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
+    until gone || Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+      begin
+        Process.kill(0, child_pid)
+        sleep 0.1
+      rescue Errno::ESRCH
+        gone = true
+      end
+    end
+    expect(gone).to be true
   end
 
   it "kills a SILENT runner on the soft timeout - the measured hang" do

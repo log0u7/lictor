@@ -54,7 +54,7 @@ parser = OptionParser.new do |opts|
   opts.on("--packs DIR", "Technique packs directory (default: packs/)") { |v| options[:packs] = v }
   opts.on("--max-inputs N", Integer, "Fuzz budget: mutated inputs to try (default 50)") { |v| options[:max_inputs] = v }
   opts.on("--mutator NAME", "ruby (default) or radamsa if installed") { |v| options[:mutator] = v }
-  opts.on("--executor NAME", "manual (default) or ronin (the opt-in reference oracle)") { |v| options[:executor] = v }
+  opts.on("--executor NAME", "manual (default), builder (build + deliver + read the flag), or ronin (opt-in oracle)") { |v| options[:executor] = v }
   opts.on("--ronin-exploit NAME", "The EXACT ronin exploit name to run (ronin oracle; never auto-picked)") { |v| options[:ronin_exploit] = v }
   opts.on("--param K=V", "A measured constant forwarded to the named exploit (repeatable)") do |v|
     k, val = v.split("=", 2)

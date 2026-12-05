@@ -102,9 +102,15 @@ module Lictor
         # that belongs to the operator or to augure, not to the loop.
         # ronin_exploit: the EXACT exploit name for the opt-in reference
         # oracle; nil means no ronin exploit is ever picked.
+        # the builder-delivered executor needs the build inputs too:
+        # facts (with the merged leaks), the binary, the packs and the
+        # constraints augure decided. The manual/ronin executors ignore
+        # them (uniform interface).
         result = executor.execute(target: target, technique: technique,
           recipe: decision[:recipe], payload: payload, flag_regex: flag_regex,
-          params: params, exploit_name: ronin_exploit)
+          params: params, exploit_name: ronin_exploit,
+          facts: facts, binary: binary, packs: packs,
+          build_constraints: decision[:build_constraints])
         # The leak capture: the service's own output hex addresses
         # become leaked_address facts for the NEXT attempt (the
         # two-steps: leak, then rebuild with the observed values). The
@@ -145,6 +151,11 @@ module Lictor
           technique: technique, executed: result[:executed],
           success: result[:success], exploit: result[:exploit], handoff: result[:handoff],
           flag: result[:flag], params: params,
+          # the typed reason a builder-delivered attempt did not reach
+          # the flag (constraint_violated / base_unresolved /
+          # missing_primitive / no_flag) - an observation, not a black
+          # box. nil for the manual/ronin executors.
+          reason: result[:reason],
           # the watchdog's verdict: a hung-and-killed runner is
           # recorded, never silent (a bench measured hours of
           # trail silence from one abandoned worker)
@@ -159,7 +170,13 @@ module Lictor
         # a handoff attempt (the safe default) never attempted anything,
         # and recording it as a failure systematically downgrades the
         # decided technique for every future decision.
-        if result[:executed]
+        # ... and ALSO when a builder-delivered attempt refused or missed
+        # with a TYPED reason (executed:false but it genuinely tried):
+        # that observation round-trips into the priors (Priors.from_trail
+        # folds every outcome), downgrading a technique that cannot build
+        # or deliver here - learning, not hand-tuned priors (goal 3). A
+        # pure handoff (reason nil, nothing attempted) stays unrecorded.
+        if result[:executed] || result[:reason]
           if result[:timeout]
             # the watchdog killed the runner: the outcome says so -
             # "hung and killed" is not "ran and failed fast"
@@ -167,8 +184,8 @@ module Lictor
               success: false, executed: true, target: target, timeout: true)
           else
             trail.record(run: run_id, type: "outcome", technique: technique,
-              success: result[:success] == true, executed: true,
-              target: target)
+              success: result[:success] == true, executed: result[:executed] == true,
+              target: target, reason: result[:reason])
           end
         end
         break if result[:success] == true
@@ -183,7 +200,10 @@ module Lictor
 
       status = if attempts.any? && attempts.last[:success] == true
         "success"
-      elsif attempts.any? && attempts.none? { |a| a[:executed] }
+      elsif attempts.any? && attempts.none? { |a| a[:executed] } && attempts.none? { |a| a[:reason] }
+        # nothing ran AND nothing was even attempted (no typed reason):
+        # a pure handoff. A builder attempt that refused/missed carries a
+        # reason - that is not a handoff, it is an exhausted attempt.
         "handoff"
       else
         "budget-exhausted"

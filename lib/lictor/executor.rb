@@ -21,7 +21,10 @@ module Lictor
       # the CLI path validates the name EXACTLY against the installed
       # repos (the reference oracle)
       when :ronin, "ronin" then RoninExecutor.new(reference_oracle: true)
-      else raise ExecutorError, "unknown executor #{kind.inspect} (manual|ronin)"
+      # the builder-delivered executor: assembles from facts, delivers
+      # over the Tube, reads the flag - the loop closed without ronin
+      when :builder, "builder" then BuilderExecutor.new
+      else raise ExecutorError, "unknown executor #{kind.inspect} (manual|ronin|builder)"
       end
     end
   end
@@ -29,7 +32,7 @@ module Lictor
   # The default: augure decided, lictor prints, a human runs.
   class ManualExecutor
     def execute(target:, technique:, recipe:, exploit_name: nil, payload: nil, timeout: nil, flag_regex: nil,
-      params: nil)
+      params: nil, facts: nil, binary: nil, packs: nil, build_constraints: nil, out: nil)
       {
         executed: false,
         success: nil,
@@ -93,7 +96,7 @@ module Lictor
     end
 
     def execute(target:, technique:, recipe:, exploit_name: nil, payload: nil, timeout: nil, flag_regex: nil,
-      params: nil)
+      params: nil, facts: nil, binary: nil, packs: nil, build_constraints: nil, out: nil)
       # no name, no run: the technique never selects an exploit
       unless exploit_name
         return {executed: false, success: nil,

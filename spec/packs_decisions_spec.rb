@@ -69,7 +69,7 @@ RSpec.describe "installed packs influence decisions" do
     brop_facts = "remote(\"true\").\nverified(\"remote\").\nnx(\"true\").\n"
     executor = Class.new do
       def execute(target:, technique:, recipe:, exploit_name: nil, payload: nil, flag_regex: nil,
-        params: nil)
+        params: nil, **)
         {executed: true, success: true, technique: technique}
       end
     end

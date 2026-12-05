@@ -19,7 +19,7 @@ RSpec.describe Lictor::Run do
       end
 
       def execute(target:, technique:, recipe:, exploit_name: nil, payload: nil, flag_regex: nil,
-        params: nil)
+        params: nil, **)
         r = @results.empty? ? {executed: true, success: true} : @results.shift
         r[:technique] = technique
         r[:params] = params
@@ -105,7 +105,7 @@ RSpec.describe "the run's auto-scaffold" do
       end
 
       def execute(target:, technique:, recipe:, exploit_name: nil, payload: nil, flag_regex: nil,
-        params: nil)
+        params: nil, **)
         if Dir.empty?(@repo)
           {executed: false, success: nil, note: "no #{@technique} exploit"}
         else
@@ -320,7 +320,7 @@ RSpec.describe Lictor::Run, "the pinned technique" do
       end
 
       def execute(target:, technique:, recipe:, exploit_name: nil, payload: nil, flag_regex: nil,
-        params: nil)
+        params: nil, **)
         r = @results.empty? ? {executed: true, success: true} : @results.shift
         r[:technique] = technique
         r[:params] = params
@@ -357,7 +357,7 @@ RSpec.describe Lictor::Run, "operator-supplied params" do
       attr_reader :seen
 
       def execute(target:, technique:, recipe:, exploit_name: nil, payload: nil, flag_regex: nil,
-        params: nil)
+        params: nil, **)
         @seen = {params: params, exploit_name: exploit_name}
         {executed: true, success: true}
       end

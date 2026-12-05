@@ -98,7 +98,8 @@ module Lictor
       # honesty labels (arithmetic-only, never proven - no solver here).
       verdict = ConstraintCheck.check(constraints: Array(constraints),
         context: {word: build[:ret], value: build[:ret], addr: build[:ret],
-                  words: [build[:ret]].compact, length: bytes.bytesize})
+                  words: Array(build[:words]).then { |w| w.empty? ? [build[:ret]].compact : w },
+                  length: bytes.bytesize})
       unless verdict[:ok]
         detail = verdict[:blocking].map { |r| "#{r[:kind]} #{r[:status]} (#{r[:detail]})" }.join("; ")
         return fail_with(technique, :constraint_violated, detail, build: build)
@@ -179,9 +180,26 @@ module Lictor
       nil
     end
 
+    # The static offset of NAME inside ITS module: the binary's own
+    # sym_addr fact, else the libc database's libc_offset fact (the libc
+    # families: srop/ret2libc/ret2csu leaking a libc pointer). A libc
+    # offset is only trusted when the glibc minor is unambiguous (the
+    # glibc_minor fact, or a single libc_offset row for the symbol):
+    # picking among several would be a guess.
     def sym_off(facts, name)
       entry = Array(facts.rel("sym_addr")).find { |n, _| n == name }
-      entry&.last
+      return entry.last if entry
+
+      libc_off(facts, name)
+    end
+
+    def libc_off(facts, name)
+      rows = Array(facts.rel("libc_offset")).select { |n, _, _| n == name }
+      return nil if rows.empty?
+
+      minor = Array(facts.rel("glibc_minor")).first&.first
+      rows = rows.select { |_, m, _| m == minor } if minor
+      (rows.size == 1) ? rows.first.last : nil
     end
 
     # leak:NAME refs of the technique's strike layouts not satisfied by
@@ -192,13 +210,22 @@ module Lictor
     end
 
     def layout_leaks(technique, _facts, packs)
-      PayloadBuilder.layouts_for(technique, Array(packs)).flat_map do |(_, layout)|
-        layout.flat_map do |slot|
-          slot[1..].select { |r| r.is_a?(String) && r.start_with?("leak:") }.map { |r| r.split(":", 2).last }
-        end
-      end
+      PayloadBuilder.layouts_for(technique, Array(packs)).flat_map { |(_, layout)| leak_names(layout) }
     rescue PayloadBuilder::BuildError
       []
+    end
+
+    # the leak:NAME references of a layout, in a chain/qword slot or as
+    # the value of a sigframe REG=REF pair
+    def leak_names(layout)
+      layout.flat_map do |slot|
+        slot[1..].filter_map do |r|
+          next unless r.is_a?(String)
+
+          ref = (slot[0] == "sigframe") ? r.split("=", 2).last : r
+          ref.split(":", 2).last if ref.start_with?("leak:")
+        end
+      end
     end
 
     # a layout whose refs the facts satisfy WITHOUT any leak (the leak
@@ -206,7 +233,7 @@ module Lictor
     def buildable_leak_layout(technique, facts, packs)
       have = Array(facts.rel("leaked_address")).map(&:first)
       PayloadBuilder.layouts_for(technique, Array(packs)).find do |(_, layout)|
-        leaks = layout.flat_map { |slot| slot[1..].select { |r| r.is_a?(String) && r.start_with?("leak:") }.map { |r| r.split(":", 2).last } }
+        leaks = leak_names(layout)
         leaks.any? && leaks.all? { |n| have.include?(n) }
       end&.first
     rescue PayloadBuilder::BuildError

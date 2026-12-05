@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- builder: new `sigframe` layout slot (`[sigframe, "rip=REF", "rax=const:N", ...]`) forges the SROP sigreturn frame via `SropFrame` from facts (x86-64 only; a missing source fact is a loud `BuildError`). `PayloadBuilder.build` now also returns `words` (every resolved address-like word).
+- executor (L4a): the builder-delivered executor delivers the srop / callme / ret2csu families from the pack layout + facts. Constraints are applied to EVERY resolved word (not just the first); `leak:NAME` refs inside a `sigframe` register are computed base+offset; libc targets anchor on `libc_offset` facts when the glibc minor is unambiguous (`glibc_minor` fact or a single row), never a guess. Specs: synthetic callme / ret2csu / srop (non-PIE + PIE leak) servers land a flag end-to-end; a scripted stub covers libc_offset anchoring.
+
 - deps: adopt `ronin-support ~> 1.1` (runtime) for the builder's byte packing. New `Lictor::Bytes` routes word/qword-run packing through `Ronin::Support::Binary::Template` (`uint64_le`/`uint32_le`/`uint16_le`) in `srop_frame`, `fmt_write` and `payload_builder` chain assembly; bytes are identical to the old `Array#pack`. The opt-in ronin execution oracle is untouched.
 
 - constraints: mirror CONTRACT section 4 rules 4/5 honesty in `ConstraintCheck` (comments + specs pinning symbolic -> unknown, concrete bad byte -> arithmetic-only false, `offset_arith` with/without `base_align`; Lictor never emits proven/refuted).

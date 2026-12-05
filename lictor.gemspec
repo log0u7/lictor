@@ -27,4 +27,5 @@ Gem::Specification.new do |spec|
 
   spec.add_dependency "augure", ">= 0.1.0"
   spec.add_dependency "ruby-nmap", "~> 1.0"
+  spec.add_dependency "ronin-support", "~> 1.1"
 end

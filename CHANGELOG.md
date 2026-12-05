@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- deps: adopt `ronin-support ~> 1.1` (runtime) for the builder's byte packing. New `Lictor::Bytes` routes word/qword-run packing through `Ronin::Support::Binary::Template` (`uint64_le`/`uint32_le`/`uint16_le`) in `srop_frame`, `fmt_write` and `payload_builder` chain assembly; bytes are identical to the old `Array#pack`. The opt-in ronin execution oracle is untouched.
+
 - constraints: mirror CONTRACT section 4 rules 4/5 honesty in `ConstraintCheck` (comments + specs pinning symbolic -> unknown, concrete bad byte -> arithmetic-only false, `offset_arith` with/without `base_align`; Lictor never emits proven/refuted).
 
 ### Builder-delivered autonomy (clean/2026-12) - decision@2

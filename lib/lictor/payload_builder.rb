@@ -157,7 +157,7 @@ module Lictor
           value, source = resolve_addr(facts, slot[1], slot_width)
           ret ||= value
           ret_source ||= source
-          body << [value].pack(slot_width)
+          body << Bytes.word(value, slot_width)
         when "shellcode"
           sc = if payload_file
             File.binread(payload_file)
@@ -197,10 +197,10 @@ module Lictor
             value, source = resolve_addr(facts, ref, width)
             ret ||= value
             ret_source ||= source
-            body << [value].pack(width)
+            body << Bytes.word(value, width)
             next unless nul_channel
 
-            bytes = [value].pack(width)
+            bytes = Bytes.word(value, width)
             if i < refs.size - 1
               # a middle qword must ride NUL-free: the copy stops at its
               # first NUL, the rest of the chain never lands

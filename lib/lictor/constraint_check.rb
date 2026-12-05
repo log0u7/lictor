@@ -9,12 +9,19 @@ module Lictor
   # over the arithmetic fast path (no solver in the builder), and MUST
   # keep the contract's honesty labels:
   #
-  #   proven          - a solver returned sat/unsat (augure only; Lictor
-  #                     never claims this without a solver)
-  #   refuted         - a solver returned unsat (cannot hold)
-  #   arithmetic-only - no solver; the fast path decided it (true/false)
+  #   proven          - a solver returned sat on a CONCRETE value (augure
+  #                     only; Lictor has no solver and NEVER emits this)
+  #   refuted         - a solver returned unsat (augure only; never here)
+  #   arithmetic-only - no solver; the fast path decided it (true/false).
+  #                     This is the ONLY decisive label Lictor emits.
   #   unknown         - a value is still symbolic and no solver decided;
   #                     feasible is nil, NEVER a silent pass
+  #
+  # Mirrors CONTRACT section 4 rules 4 and 5: a solver `sat` on a
+  # SYMBOLIC (null) value is only `unknown`, not proven (augure's side);
+  # `offset_arith` WITHOUT `base_align` is trivially satisfiable, so it is
+  # `arithmetic-only` true (the solver is not consulted), and only WITH
+  # `base_align` is it decisive. Lictor's rechecks follow the same shape.
   #
   # The six kinds are the contract's §2 vocabulary, verbatim:
   #   nul_free, badchars, alignment, width_fit, offset_arith, length_fit
@@ -28,26 +35,21 @@ module Lictor
 
     module_function
 
-    # Pull the §2 constraint list out of an augure decision. The contract
-    # (§6) suggests a per-candidate `constraints: [ ... ]` list; until
-    # augure emits it, the legacy `build_constraints` hash
-    # ({"nul_free" => {...}}) is translated to the §2 objects so the same
-    # checker runs either way.
+    # Pull the chosen technique's §2 constraint list out of an augure
+    # decision: decision[:candidates] is one {technique:, constraints:}
+    # entry per applicable technique (CONTRACT-constraints.md §6); the
+    # constraints are already §2 objects. Symbol or string keys. An
+    # absent surface or unknown technique yields [] (nothing imposed).
     def from_decision(decision, technique: nil)
-      return [] unless decision.is_a?(Hash)
+      return [] unless decision.is_a?(Hash) && technique
 
-      explicit = decision[:constraints] || decision["constraints"]
-      if explicit.is_a?(Hash) && technique
-        explicit = explicit[technique] || explicit[technique.to_s]
+      candidates = decision[:candidates] || decision["candidates"]
+      return [] unless candidates.is_a?(Array)
+
+      entry = candidates.find do |c|
+        c.is_a?(Hash) && (c[:technique] || c["technique"]).to_s == technique.to_s
       end
-      return Array(explicit) if explicit
-
-      legacy = decision[:build_constraints] || decision["build_constraints"]
-      return [] unless legacy.is_a?(Hash)
-
-      # {"nul_free" => {"because" => [...]}} -> a symbolic nul_free the
-      # builder pins to each of its payload words (context).
-      legacy.keys.map { |kind| {"kind" => kind.to_s, "slot" => "payload", "symbolic" => true} }
+      Array(entry && (entry[:constraints] || entry["constraints"]))
     end
 
     # @param constraints [Array<Hash>] §2 objects
@@ -126,9 +128,10 @@ module Lictor
     end
 
     def check_offset_arith(c, _context)
-      # target == base + k for a SYMBOLIC base is always satisfiable
-      # (base = target - k); the only concrete question is whether that
-      # base meets base_align.
+      # CONTRACT section 4 rule 5: target == base + k for a SYMBOLIC base
+      # is trivially satisfiable (base = target - k) -> arithmetic-only
+      # true, no strong claim; only WITH base_align is it decisive (does
+      # that base meet the alignment?).
       target = c["target"]&.to_i
       return [unknown("offset_arith", c["slot"], "no target")] if target.nil?
 

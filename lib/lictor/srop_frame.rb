@@ -47,7 +47,7 @@ module Lictor
 
         slots[i] = value & 0xffffffffffffffff
       end
-      slots.pack("Q<*")
+      Bytes.words(slots)
     end
   end
 end

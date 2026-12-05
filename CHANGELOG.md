@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- packaging: release-ready gemspec (source/changelog/bug-tracker URIs, `rubygems_mfa_required`, bounded `augure`/`augure-profiler ~> 0.3` deps - `augure-profiler` was used at runtime but undeclared - and a files list that ships lib, its data, the user docs and the executable only). `lictor --version` now prints the version. `spec/packaging_spec.rb` pins the gemspec and smoke-runs the executable.
+- examples: `examples/*.rb` - one replayable end-to-end example per built family (facts -> Augure decision -> build -> delivery -> flag) over the synthetic services; `spec/examples_spec.rb` runs them.
+- tools: `tools/delivery_rate.rb` + generated `docs/delivery-rate.md` - per-family build/delivery rate over the SYNTHETIC services (a coverage measure on in-sample targets, not an accuracy estimate; unwired families reported as not built). `spec/delivery_rate_spec.rb` keeps the report honest.
+- builder: new `sigframe` layout slot (`[sigframe, "rip=REF", "rax=const:N", ...]`) forges the SROP sigreturn frame via `SropFrame` from facts (x86-64 only; a missing source fact is a loud `BuildError`). `PayloadBuilder.build` now also returns `words` (every resolved address-like word).
+- executor (L4a): the builder-delivered executor delivers the srop / callme / ret2csu families from the pack layout + facts. Constraints are applied to EVERY resolved word (not just the first); `leak:NAME` refs inside a `sigframe` register are computed base+offset; libc targets anchor on `libc_offset` facts when the glibc minor is unambiguous (`glibc_minor` fact or a single row), never a guess. Specs: synthetic callme / ret2csu / srop (non-PIE + PIE leak) servers land a flag end-to-end; a scripted stub covers libc_offset anchoring.
+
+- deps: adopt `ronin-support ~> 1.1` (runtime) for the builder's byte packing. New `Lictor::Bytes` routes word/qword-run packing through `Ronin::Support::Binary::Template` (`uint64_le`/`uint32_le`/`uint16_le`) in `srop_frame`, `fmt_write` and `payload_builder` chain assembly; bytes are identical to the old `Array#pack`. The opt-in ronin execution oracle is untouched.
+
+- constraints: mirror CONTRACT section 4 rules 4/5 honesty in `ConstraintCheck` (comments + specs pinning symbolic -> unknown, concrete bad byte -> arithmetic-only false, `offset_arith` with/without `base_align`; Lictor never emits proven/refuted).
+
 ### Builder-delivered autonomy (clean/2026-12) - decision@2
 
 Lictor now builds AND delivers from augure's instructions, no
@@ -23,6 +33,11 @@ hand-written per-target exploit, no ronin in the loop.
   facts (`base = leaked - sym_addr`, `target = base + sym_addr`), never
   a per-target constant. Single-connection leak->compute->strike for a
   PIE target, driven by `sym_addr` facts and the volunteered leak.
+- constraints: `ConstraintCheck.from_decision(decision, technique:)` now
+  reads the technique's CONTRACT §2 list from augure's
+  `decision[:candidates]` (`{technique:, constraints:}`); the legacy
+  `build_constraints` hash translation is removed. Run resolves the list
+  and passes `constraints:` to the executors; `plan`/handoff print it.
 - constraints: `Lictor::ConstraintCheck` applies augure's decision
   constraints on the concrete payload before delivery, reusing
   `CONTRACT-constraints.md`'s vocabulary verbatim (`nul_free`,

@@ -110,7 +110,7 @@ module Lictor
           recipe: decision[:recipe], payload: payload, flag_regex: flag_regex,
           params: params, exploit_name: ronin_exploit,
           facts: facts, binary: binary, packs: packs,
-          build_constraints: decision[:build_constraints])
+          constraints: ConstraintCheck.from_decision(decision, technique: technique))
         # The leak capture: the service's own output hex addresses
         # become leaked_address facts for the NEXT attempt (the
         # two-steps: leak, then rebuild with the observed values). The

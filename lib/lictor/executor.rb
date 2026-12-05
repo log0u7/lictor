@@ -32,7 +32,7 @@ module Lictor
   # The default: augure decided, lictor prints, a human runs.
   class ManualExecutor
     def execute(target:, technique:, recipe:, exploit_name: nil, payload: nil, timeout: nil, flag_regex: nil,
-      params: nil, facts: nil, binary: nil, packs: nil, build_constraints: nil, out: nil)
+      params: nil, facts: nil, binary: nil, packs: nil, constraints: nil, out: nil)
       {
         executed: false,
         success: nil,
@@ -96,7 +96,7 @@ module Lictor
     end
 
     def execute(target:, technique:, recipe:, exploit_name: nil, payload: nil, timeout: nil, flag_regex: nil,
-      params: nil, facts: nil, binary: nil, packs: nil, build_constraints: nil, out: nil)
+      params: nil, facts: nil, binary: nil, packs: nil, constraints: nil, out: nil)
       # no name, no run: the technique never selects an exploit
       unless exploit_name
         return {executed: false, success: nil,

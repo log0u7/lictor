@@ -56,9 +56,9 @@ module Lictor
         selected: selected,
         recipe: selected ? recipe(selected) : nil,
         explain: decision[:explain],
-        # what the facts impose on ANY payload (augure's decision; the
-        # builder APPLIES it before delivery). Absent when unconstrained.
-        build_constraints: decision[:build_constraints]
+        # the selected technique's CONTRACT §2 constraints (augure's
+        # decision[:candidates]; the builder APPLIES them before delivery).
+        constraints: ConstraintCheck.from_decision(decision, technique: selected)
       }
     end
   end

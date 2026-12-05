@@ -4,7 +4,7 @@ Status: proposed, implemented incrementally on `clean/2026-12`.
 
 `augure/decision@1` is the audit payload Augure emits: `applicable`,
 `ranking`, `selected`, `plan`, `explain`, and - when the consumer passes
-`buildable:` - `buildability`, `class_ranking` and `build_constraints`.
+`buildable:` - `buildability`, `class_ranking` and `build_constraints` (the legacy hash, no longer consumed by Lictor).
 Augure DECIDES; it never builds.
 
 `decision@2` is the half Lictor consumes to BUILD and DELIVER a payload
@@ -62,11 +62,12 @@ silently passed. Because the builder pins every symbolic field from its
 own concrete slot words, its re-check is decisive (arithmetic-only),
 not unknown.
 
-Augure's decision surface: the contract (§6) suggests a per-candidate
-`constraints: [ … ]` list. Until Augure emits it, Lictor also accepts the
-legacy `build_constraints` hash (`{"nul_free" => {…}}`) and translates it
-to §2 objects (`ConstraintCheck.from_decision`), so the same checker runs
-either way.
+Augure's decision surface: the contract (§6) puts a per-candidate
+`constraints: [ … ]` list of §2 objects in `decision[:candidates]`. That
+list is the ONLY constraint input Lictor consumes
+(`ConstraintCheck.from_decision`); the legacy `build_constraints` hash
+translation has been removed and a decision carrying only that hash
+imposes nothing.
 
 ## 3. The builder-delivered executor
 
@@ -128,10 +129,9 @@ Two round-trip paths:
 
 ### Gaps / reconciliation TODOs
 
-- **Augure must emit the §2 `constraints:` list** per candidate (the
-  contract surface). Today Lictor reads the legacy `build_constraints`
-  hash and translates; once Augure emits the list, the translation path
-  retires.
+- **Augure emits the §2 `constraints:` list** per candidate and Lictor
+  reads it from `decision[:candidates]`; the legacy `build_constraints`
+  translation path is retired.
 - **`observed_outcome` is not yet in `Facts::SCHEMA`.** Path 2 above
   stays trail-only (path 1) until the predicate is added Augure-side.
 - **libc base arithmetic** needs the leaked libc symbol's offset. Today

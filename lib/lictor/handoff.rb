@@ -55,7 +55,10 @@ module Lictor
         ranking: decision[:ranking],
         selected: selected,
         recipe: selected ? recipe(selected) : nil,
-        explain: decision[:explain]
+        explain: decision[:explain],
+        # what the facts impose on ANY payload (augure's decision; the
+        # builder APPLIES it before delivery). Absent when unconstrained.
+        build_constraints: decision[:build_constraints]
       }
     end
   end

@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Builder-delivered autonomy (clean/2026-12) - decision@2
+
+Lictor now builds AND delivers from augure's instructions, no
+hand-written per-target exploit, no ronin in the loop.
+
+- executor: `--executor builder` (`Lictor::BuilderExecutor`) assembles
+  the payload from facts, delivers it over the Tube itself and reads the
+  flag (regex). The result is STRUCTURED: success plus a TYPED reason
+  (`constraint_violated` / `base_unresolved` / `missing_primitive` /
+  `no_flag`). Manual handoff stays the default; ronin stays the opt-in
+  reference oracle.
+- stage: `Lictor::Stage` over the Tube - leak and strike on ONE
+  connection (one ASLR). `Lictor::AddressSpace` computes base/offset from
+  facts (`base = leaked - sym_addr`, `target = base + sym_addr`), never
+  a per-target constant. Single-connection leak->compute->strike for a
+  PIE target, driven by `sym_addr` facts and the volunteered leak.
+- constraints: `Lictor::ConstraintCheck` applies augure's decision
+  constraints on the concrete payload before delivery, reusing
+  `CONTRACT-constraints.md`'s vocabulary verbatim (`nul_free`,
+  `badchars`, `alignment`, `width_fit`, `offset_arith`, `length_fit`)
+  and its honesty labels (`arithmetic-only`, never `proven` - the SMT
+  proof is augure's; the builder has no solver). Refuses
+  `constraint_violated` before the wire.
+- primitives: `Lictor::FmtWrite` (the fmtstr %hhn WRITE engine,
+  generated from (addr,value) pairs - no `fmtstr_write` layout, the
+  write has no honest static shape) and `Lictor::SropFrame` (a sigreturn
+  frame forged from register values + a gadget fact). Driven by facts,
+  not typed menu sequences.
+- learning: a typed builder failure round-trips into the priors as an
+  `outcome(technique, success:false, reason:)` the loop folds (not a
+  hand-tuned prior); the proposed target-level atom
+  `observed_outcome(technique, reason)` awaits an augure schema slot.
+  Shape in `docs/decision-v2.md`.
+- docs: `docs/decision-v2.md` describes the build recipe Lictor
+  consumes, the constraint round-trip and the remaining gaps.
+
 ### Remediation (clean/2026-12) - the November 2026 contamination
 
 Between 2026-11-01 and 2026-11-18 an LLM agent working on lictor for a

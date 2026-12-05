@@ -7,7 +7,12 @@ ships: scan/acquire (ruby-nmap, the mirror), fuzzing/triage
 (augure-profiler), harvest, verify, suggest, handoff + ronin
 execution (opt-in reference oracle), the closed loop (outcome -> priors), JSONL trail (0600),
 the build layer (measured offset, the ROP chaineur, pack layouts,
-the seccomp-aware orw switch), named targets (target add/--target,
+the seccomp-aware orw switch), the builder-delivered executor
+(`--executor builder`: assemble from facts, deliver over the Tube,
+read the flag - no ronin; single-connection leak->compute->strike via
+`Lictor::Stage`/`AddressSpace`; constraints applied per
+`CONTRACT-constraints.md`; typed-failure round-trip - see
+`docs/decision-v2.md`), named targets (target add/--target,
 the engagement model, ADR 0003), the run manifest + resume, the leak
 capture, the flag-regex oracle, engagement reports (+ the defender
 view), the MCP surface (lictor-mcp) and the six-target lab with the
@@ -31,7 +36,12 @@ hardening matrix + purple.sh. The operator is the authorization.
    measurement, not invention: the offset is measured under the
    debugger, the return address comes from the facts, the shellcode
    stubs are committed assembly source. The exploit NAME always comes
-   from the operator (`--ronin-exploit NAME`), matched exactly.
+   from the operator (`--ronin-exploit NAME`), matched exactly. The
+   builder-delivered executor (`--executor builder`) DELIVERS those
+   measured bytes and reads the flag, but it invents nothing per target:
+   every address is a fact (or base+offset arithmetic over a leak and a
+   `sym_addr`), the layout is data, and a missing piece is a loud typed
+   failure, never a guessed constant.
 6. Held-out policy: see below - no eval target, no per-target exploit,
    no campaign material in this repo.
 

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- constraints: mirror CONTRACT section 4 rules 4/5 honesty in `ConstraintCheck` (comments + specs pinning symbolic -> unknown, concrete bad byte -> arithmetic-only false, `offset_arith` with/without `base_align`; Lictor never emits proven/refuted).
+
 ### Builder-delivered autonomy (clean/2026-12) - decision@2
 
 Lictor now builds AND delivers from augure's instructions, no

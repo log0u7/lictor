@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 - cleanup: drop the root demo-run artifacts (`trail.jsonl`, `engagement.md`) - run outputs that did not belong in the tree (now git-ignored). The demo lab is kept.
+- docs: the "Honest numbers" Laya row no longer cites an in-repo evidence path that is not shipped - the classifier comparison was a one-off measurement, stated as such.
 - specs: rename `spec/anti_contamination_spec.rb` -> `spec/product_integrity_spec.rb` (same guards, unchanged): it protects what Lictor ships (builds from facts, no exploit code, honest layouts) and keeps the demo lab minimal - product integrity, not LLM train/test hygiene.
 - packaging: release-ready gemspec (source/changelog/bug-tracker URIs, `rubygems_mfa_required`, bounded `augure`/`augure-profiler ~> 0.3` deps - `augure-profiler` was used at runtime but undeclared - and a files list that ships lib, its data, the user docs and the executable only). `lictor --version` now prints the version. `spec/packaging_spec.rb` pins the gemspec and smoke-runs the executable.
 - examples: `examples/*.rb` - one replayable end-to-end example per built family (facts -> Augure decision -> build -> delivery -> flag) over the synthetic services; `spec/examples_spec.rb` runs them.
